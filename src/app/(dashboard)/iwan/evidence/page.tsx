@@ -571,13 +571,8 @@ function IwanEvidenceContent() {
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
             Log Kecurangan
           </h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {mlSettings.mlTriageEnabled
-              ? `ML Triage aktif (${mlSettings.modelVersion})`
-              : 'Mode Legacy aktif. Semua tangkapan layar tampil dalam satu antrean.'}
-            {mlSettings.labelStats
-              ? ` · ${mlSettings.labelStats.labeled} bukti sudah dilabeli untuk dataset LightGBM`
-              : ''}
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Pantau tangkapan layar deteksi dan kelola label tinjauan.
           </p>
         </div>
 
