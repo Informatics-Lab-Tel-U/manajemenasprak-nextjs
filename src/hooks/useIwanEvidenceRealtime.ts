@@ -3,11 +3,6 @@
 import React from 'react';
 import { fetchIwanData } from '@/lib/iwanPolling';
 import { createClient } from '@/lib/supabase/client';
-import type {
-  IwanEvidenceLabelValue,
-  IwanTriageTier,
-  IwanTriggerType,
-} from '@/lib/iwanTriage';
 
 export interface EvidenceLogItem {
   id: string;
@@ -20,24 +15,9 @@ export interface EvidenceLogItem {
   screenshotUrl: string;
   screenshotStoragePath: string;
   detectedAt: string;
-  triggerType?: IwanTriggerType | null;
-  matchedPattern?: string | null;
-  normalizedHost?: string | null;
-  mlScore?: number | null;
-  triageTier?: IwanTriageTier | null;
-  modelVersion?: string | null;
-  isAuditSample?: boolean | null;
-  softArchivedAt?: string | null;
-  label?: IwanEvidenceLabelValue | null;
-  reasonCode?: string | null;
-  labelNote?: string | null;
-  labeledAt?: string | null;
 }
 
-export function mapEvidenceRow(
-  row: Record<string, unknown>,
-  labelRow?: Record<string, unknown> | null,
-): EvidenceLogItem {
+export function mapEvidenceRow(row: Record<string, unknown>): EvidenceLogItem {
   return {
     id: String(row.id ?? ''),
     deviceId: String(row.device_id ?? row.deviceId ?? ''),
@@ -49,28 +29,6 @@ export function mapEvidenceRow(
     screenshotUrl: String(row.screenshot_url ?? row.screenshotUrl ?? ''),
     screenshotStoragePath: String(row.screenshot_storage_path ?? row.screenshotStoragePath ?? ''),
     detectedAt: String(row.detected_at ?? row.detectedAt ?? ''),
-    triggerType: (row.trigger_type ?? row.triggerType ?? null) as IwanTriggerType | null,
-    matchedPattern: (row.matched_pattern ?? row.matchedPattern ?? null) as string | null,
-    normalizedHost: (row.normalized_host ?? row.normalizedHost ?? null) as string | null,
-    mlScore:
-      typeof row.ml_score === 'number'
-        ? row.ml_score
-        : typeof row.mlScore === 'number'
-          ? row.mlScore
-          : null,
-    triageTier: (row.triage_tier ?? row.triageTier ?? null) as IwanTriageTier | null,
-    modelVersion: (row.model_version ?? row.modelVersion ?? null) as string | null,
-    isAuditSample:
-      typeof row.is_audit_sample === 'boolean'
-        ? row.is_audit_sample
-        : typeof row.isAuditSample === 'boolean'
-          ? row.isAuditSample
-          : null,
-    softArchivedAt: (row.soft_archived_at ?? row.softArchivedAt ?? null) as string | null,
-    label: ((labelRow?.label ?? row.label ?? null) as IwanEvidenceLabelValue | null),
-    reasonCode: ((labelRow?.reason_code ?? row.reasonCode ?? null) as string | null),
-    labelNote: ((labelRow?.note ?? row.labelNote ?? null) as string | null),
-    labeledAt: ((labelRow?.labeled_at ?? row.labeledAt ?? null) as string | null),
   };
 }
 
@@ -100,27 +58,7 @@ async function fetchEvidenceRows(
 
   const { data: rows, count, error: sbError } = await query;
   if (!sbError && rows) {
-    const labelMap = new Map<string, Record<string, unknown>>();
-    const rowIds = rows.map((r) => String((r as { id?: unknown }).id ?? '')).filter(Boolean);
-    if (rowIds.length > 0) {
-      try {
-        const { data: labelRows, error: labelErr } = await supabase
-          .from('iwan_evidence_labels')
-          .select('evidence_id, label, reason_code, note, labeled_at')
-          .in('evidence_id', rowIds);
-        if (!labelErr && Array.isArray(labelRows)) {
-          for (const lbl of labelRows) {
-            labelMap.set(String(lbl.evidence_id), lbl as Record<string, unknown>);
-          }
-        }
-      } catch {
-        // Non-fatal when label table is not yet migrated in target environment
-      }
-    }
-    const items = rows.map((r) => {
-      const id = String((r as { id?: unknown }).id ?? '');
-      return mapEvidenceRow(r as Record<string, unknown>, labelMap.get(id) ?? null);
-    });
+    const items = rows.map((r) => mapEvidenceRow(r as Record<string, unknown>));
     return { items, totalCount: typeof count === 'number' ? count : items.length };
   }
 
@@ -283,19 +221,7 @@ export function useIwanEvidenceRealtime({
               setLastUpdated(Date.now());
             } else if (payload.eventType === 'UPDATE' && payload.new) {
               const updated = mapEvidenceRow(payload.new as Record<string, unknown>);
-              setLogs((prev) =>
-                prev.map((item) =>
-                  item.id === updated.id
-                    ? {
-                        ...updated,
-                        label: updated.label ?? item.label ?? null,
-                        reasonCode: updated.reasonCode ?? item.reasonCode ?? null,
-                        labelNote: updated.labelNote ?? item.labelNote ?? null,
-                        labeledAt: updated.labeledAt ?? item.labeledAt ?? null,
-                      }
-                    : item,
-                ),
-              );
+              setLogs((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
               setLastUpdated(Date.now());
             } else if (payload.eventType === 'DELETE' && payload.old) {
               const deletedId = (payload.old as { id?: string }).id;

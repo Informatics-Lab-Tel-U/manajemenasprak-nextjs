@@ -9,16 +9,6 @@ import {
   type EvidenceLogItem,
 } from '@/hooks/useIwanEvidenceRealtime';
 import { fetchIwanData } from '@/lib/iwanPolling';
-import {
-  computeTriageMetrics,
-  EVIDENCE_LABEL_META,
-  partitionEvidenceForTriage,
-  TRIAGE_TIER_META,
-  TRIGGER_TYPE_META,
-  type IwanEvidenceLabelValue,
-  type TriageTabId,
-} from '@/lib/iwanTriage';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -61,15 +51,12 @@ import {
 } from '@/components/ui/select';
 import { toast } from 'sonner';
 import {
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
   Eye,
   Search,
   Settings2,
-  ShieldAlert,
-  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 
@@ -108,21 +95,6 @@ function cleanDomainInput(raw: string): string {
 interface IwanPolicyResponse {
   forbiddenPatterns: string[];
   updatedAt: string;
-}
-
-interface IwanMlSettings {
-  mlTriageEnabled: boolean;
-  updatedAt: string | null;
-  modelVersion: string;
-  modelTrainedAt: string | null;
-  hasTrainedTrees: boolean;
-  labelStats?: {
-    total: number;
-    labeled: number;
-    confirmedViolations: number;
-    falsePositives: number;
-    allowedContext: number;
-  };
 }
 
 const TABLE_EDGE_PADDING =
@@ -175,17 +147,6 @@ function IwanEvidenceContent() {
   const [isPolicyOpen, setIsPolicyOpen] = React.useState(false);
   const [isSavingPolicy, setIsSavingPolicy] = React.useState(false);
 
-  const [mlSettings, setMlSettings] = React.useState<IwanMlSettings>({
-    mlTriageEnabled: false,
-    updatedAt: null,
-    modelVersion: 'heuristic-v1',
-    modelTrainedAt: null,
-    hasTrainedTrees: false,
-  });
-  const [isTogglingMl, setIsTogglingMl] = React.useState(false);
-  const [activeTriageTab, setActiveTriageTab] = React.useState<TriageTabId>('primary');
-  const [labelingId, setLabelingId] = React.useState<string | null>(null);
-
   const loadRoomOptions = React.useCallback(async (signal?: AbortSignal) => {
     const data = await fetchIwanData<RoomOption[]>('/api/iwan/rooms?view=options', signal);
     if (!signal?.aborted) setRooms(data);
@@ -199,24 +160,13 @@ function IwanEvidenceContent() {
     }
   }, []);
 
-  const loadMlSettings = React.useCallback(async (signal?: AbortSignal) => {
-    try {
-      const data = await fetchIwanData<IwanMlSettings>('/api/iwan/ml-settings', signal);
-      if (!signal?.aborted && data && typeof data.mlTriageEnabled === 'boolean') {
-        setMlSettings(data);
-      }
-    } catch {
-      // Fail safe to Legacy Mode if ML settings endpoint is unavailable
-    }
-  }, []);
-
   const fetchData = React.useCallback(async () => {
     try {
-      await Promise.all([loadEvidenceLogs(), loadRoomOptions(), loadPolicy(), loadMlSettings()]);
+      await Promise.all([loadEvidenceLogs(), loadRoomOptions(), loadPolicy()]);
     } catch {
       toast.error('Gagal memuat log kecurangan');
     }
-  }, [loadEvidenceLogs, loadRoomOptions, loadPolicy, loadMlSettings]);
+  }, [loadEvidenceLogs, loadRoomOptions, loadPolicy]);
 
   const pollLogs = React.useCallback(
     (signal: AbortSignal) => loadEvidenceLogs(signal),
@@ -226,98 +176,6 @@ function IwanEvidenceContent() {
   useIwanPolling(pollLogs, 0, 'Gagal memuat log kecurangan');
   useIwanPolling(loadRoomOptions, 0, 'Gagal memuat daftar ruangan');
   useIwanPolling(loadPolicy, 0, 'Gagal memuat daftar kata kunci kecurangan');
-  useIwanPolling(loadMlSettings, 0, 'Gagal memuat pengaturan ML');
-
-  async function handleToggleMl(nextEnabled: boolean) {
-    const previous = mlSettings;
-    setMlSettings((prev) => ({ ...prev, mlTriageEnabled: nextEnabled }));
-    setIsTogglingMl(true);
-    try {
-      const res = await fetch('/api/iwan/ml-settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mlTriageEnabled: nextEnabled }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json?.ok || !json?.data) {
-        setMlSettings(previous);
-        toast.error(json?.error || 'Gagal mengubah status sistem ML');
-        return;
-      }
-      setMlSettings(json.data);
-      setCurrentPage(1);
-      setSelectedIds(new Set());
-      toast.success(
-        nextEnabled
-          ? 'ML Triage diaktifkan. Insiden baru akan diprioritaskan otomatis.'
-          : 'ML Triage dimatikan. Sistem kembali ke Mode Legacy.',
-      );
-    } catch {
-      setMlSettings(previous);
-      toast.error('Terjadi kesalahan saat mengubah status ML Triage');
-    } finally {
-      setIsTogglingMl(false);
-    }
-  }
-
-  async function handleLabelEvidence(item: EvidenceLogItem, targetLabel: IwanEvidenceLabelValue) {
-    const nextLabel: IwanEvidenceLabelValue =
-      item.label === targetLabel ? 'needs_review' : targetLabel;
-    setLabelingId(item.id);
-    try {
-      const res = await fetch(`/api/iwan/evidence/${item.id}/label`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ label: nextLabel }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json?.ok || !json?.data) {
-        toast.error(json?.error || 'Gagal menyimpan label bukti');
-        return;
-      }
-      const saved = json.data as {
-        label: IwanEvidenceLabelValue;
-        reasonCode: string;
-        labeledAt: string;
-        softArchivedAt: string | null;
-      };
-      const uiLabel = saved.label === 'needs_review' ? null : saved.label;
-      setLogs((prev) =>
-        prev.map((row) =>
-          row.id === item.id
-            ? {
-                ...row,
-                label: uiLabel,
-                reasonCode: uiLabel ? saved.reasonCode : null,
-                labeledAt: uiLabel ? saved.labeledAt : null,
-                softArchivedAt: saved.softArchivedAt,
-              }
-            : row,
-        ),
-      );
-      setSelectedEvidence((prev) =>
-        prev && prev.id === item.id
-          ? {
-              ...prev,
-              label: uiLabel,
-              reasonCode: uiLabel ? saved.reasonCode : null,
-              labeledAt: uiLabel ? saved.labeledAt : null,
-              softArchivedAt: saved.softArchivedAt,
-            }
-          : prev,
-      );
-      toast.success(
-        uiLabel
-          ? `Ditandai sebagai ${EVIDENCE_LABEL_META[uiLabel].shortLabel}`
-          : 'Label dikembalikan ke belum ditinjau',
-      );
-      void loadMlSettings();
-    } catch {
-      toast.error('Terjadi kesalahan saat menyimpan label bukti');
-    } finally {
-      setLabelingId(null);
-    }
-  }
 
   async function handleConfirmDelete() {
     if (!deletingEvidence) return;
@@ -518,7 +376,7 @@ function IwanEvidenceContent() {
     return `${Math.floor(diffHours / 24)} hari lalu`;
   }
 
-  const baseFilteredLogs = logs.filter((item) => {
+  const filteredLogs = logs.filter((item) => {
     if (selectedRoomFilter !== 'ALL' && item.roomId !== selectedRoomFilter) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -531,13 +389,6 @@ function IwanEvidenceContent() {
     }
     return true;
   });
-
-  const triageMetrics = computeTriageMetrics(baseFilteredLogs);
-  const filteredLogs = partitionEvidenceForTriage(
-    baseFilteredLogs,
-    activeTriageTab,
-    mlSettings.mlTriageEnabled,
-  );
 
   const totalPages = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
@@ -567,34 +418,9 @@ function IwanEvidenceContent() {
     <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
       {/* Header */}
       <div className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-            Log Kecurangan
-          </h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Pantau tangkapan layar deteksi dan kelola label tinjauan.
-          </p>
-        </div>
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">Log Kecurangan</h1>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-2.5 py-1">
-            <Switch
-              id="toggle-ml-triage"
-              checked={mlSettings.mlTriageEnabled}
-              onCheckedChange={handleToggleMl}
-              disabled={isTogglingMl}
-            />
-            <Label htmlFor="toggle-ml-triage" className="cursor-pointer text-sm font-medium">
-              ML Triage
-            </Label>
-            <Badge
-              variant={mlSettings.mlTriageEnabled ? 'default' : 'secondary'}
-              className="text-[11px]"
-            >
-              {mlSettings.mlTriageEnabled ? 'Aktif' : 'Legacy'}
-            </Badge>
-          </div>
-
           <div className="flex items-center gap-2">
             <Switch
               id="auto-refresh-evidence"
@@ -620,47 +446,6 @@ function IwanEvidenceContent() {
           </Button>
         </div>
       </div>
-
-      {mlSettings.mlTriageEnabled && (
-        <div className="flex flex-col gap-3 rounded-md border bg-muted/20 p-3 lg:flex-row lg:items-center lg:justify-between">
-          <Tabs
-            value={activeTriageTab}
-            onValueChange={(value) => {
-              setActiveTriageTab(value as TriageTabId);
-              setCurrentPage(1);
-              setSelectedIds(new Set());
-            }}
-          >
-            <TabsList className="flex-wrap">
-              <TabsTrigger value="primary">
-                Perlu Tinjauan ({triageMetrics.primaryCount})
-              </TabsTrigger>
-              <TabsTrigger value="low_audit">
-                Prioritas Rendah ({triageMetrics.lowCount})
-              </TabsTrigger>
-              <TabsTrigger value="labeled">
-                Sudah Dilabeli ({triageMetrics.labeledCount})
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-
-          <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground tabular-nums">
-            <span>
-              Cakupan Label:{' '}
-              <strong className="text-foreground">
-                {(triageMetrics.labelCoverage * 100).toFixed(0)}%
-              </strong>{' '}
-              ({triageMetrics.labeled}/{triageMetrics.total})
-            </span>
-            <span>
-              False Positive Rate:{' '}
-              <strong className="text-foreground">
-                {(triageMetrics.detectorFpr * 100).toFixed(1)}%
-              </strong>
-            </span>
-          </div>
-        </div>
-      )}
 
       {/* Filter Bar */}
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -787,7 +572,7 @@ function IwanEvidenceContent() {
               <TableHead className="w-[150px]">Kursi &amp; Label PC</TableHead>
               <TableHead>Judul Jendela Terdeteksi</TableHead>
               <TableHead className="w-[140px]">Bukti Layar</TableHead>
-              <TableHead className="w-[210px] text-right">Aksi</TableHead>
+              <TableHead className="w-[140px] text-right">Aksi</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -821,19 +606,6 @@ function IwanEvidenceContent() {
                       >
                         Reset Filter
                       </Button>
-                    </div>
-                  ) : mlSettings.mlTriageEnabled && logs.length > 0 ? (
-                    <div className="mx-auto flex max-w-md flex-col items-center gap-2 py-4">
-                      <p className="text-sm font-medium">
-                        {activeTriageTab === 'primary'
-                          ? 'Semua bukti pada antrean utama sudah ditinjau.'
-                          : activeTriageTab === 'low_audit'
-                            ? 'Belum ada sinyal prioritas rendah pada ruangan ini.'
-                            : 'Belum ada bukti yang dilabeli pada ruangan ini.'}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Beralih ke tab lain atau matikan ML Triage untuk melihat seluruh log dalam satu antrean.
-                      </p>
                     </div>
                   ) : (
                     <div className="mx-auto flex max-w-md flex-col items-center gap-2 py-4">
@@ -889,42 +661,6 @@ function IwanEvidenceContent() {
                     >
                       {item.windowTitle}
                     </p>
-                    {(mlSettings.mlTriageEnabled || item.label) && (
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        {mlSettings.mlTriageEnabled && item.triageTier && (
-                          <Badge
-                            variant="outline"
-                            className={`px-1.5 py-0 text-[11px] font-medium ${TRIAGE_TIER_META[item.triageTier].className}`}
-                          >
-                            {TRIAGE_TIER_META[item.triageTier].label}
-                            {typeof item.mlScore === 'number'
-                              ? ` (${Math.round(item.mlScore * 100)}%)`
-                              : ''}
-                          </Badge>
-                        )}
-                        {mlSettings.mlTriageEnabled && item.triggerType && (
-                          <Badge variant="outline" className="px-1.5 py-0 text-[11px] text-muted-foreground">
-                            {TRIGGER_TYPE_META[item.triggerType]?.label ?? item.triggerType}
-                          </Badge>
-                        )}
-                        {mlSettings.mlTriageEnabled && item.isAuditSample && (
-                          <Badge
-                            variant="outline"
-                            className="border-amber-300 bg-amber-50 px-1.5 py-0 text-[11px] text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-200"
-                          >
-                            Sampel Audit
-                          </Badge>
-                        )}
-                        {item.label && EVIDENCE_LABEL_META[item.label] && (
-                          <Badge
-                            variant="outline"
-                            className={`px-1.5 py-0 text-[11px] font-medium ${EVIDENCE_LABEL_META[item.label].className}`}
-                          >
-                            {EVIDENCE_LABEL_META[item.label].shortLabel}
-                          </Badge>
-                        )}
-                      </div>
-                    )}
                   </TableCell>
                   <TableCell>
                     <button
@@ -943,49 +679,7 @@ function IwanEvidenceContent() {
                     </button>
                   </TableCell>
                   <TableCell className="text-right">
-                    <div className="flex flex-wrap justify-end gap-1">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-sm"
-                        disabled={labelingId === item.id}
-                        aria-pressed={item.label === 'confirmed_violation'}
-                        aria-label={`Konfirmasi pelanggaran ${item.deviceLabel} kursi ${item.seatNumber}`}
-                        title={
-                          item.label === 'confirmed_violation'
-                            ? 'Positif Pelanggaran (klik lagi untuk batalkan label)'
-                            : 'Tandai Positif Pelanggaran'
-                        }
-                        onClick={() => handleLabelEvidence(item, 'confirmed_violation')}
-                        className={
-                          item.label === 'confirmed_violation'
-                            ? 'border-red-600 bg-red-100 text-red-900 hover:bg-red-200 dark:border-red-500 dark:bg-red-950 dark:text-red-100'
-                            : 'border-red-300 text-red-800 hover:bg-red-50 dark:border-red-800/70 dark:text-red-200 dark:hover:bg-red-950/60'
-                        }
-                      >
-                        <ShieldAlert className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-sm"
-                        disabled={labelingId === item.id}
-                        aria-pressed={item.label === 'detector_false_positive'}
-                        aria-label={`Tandai false positive ${item.deviceLabel} kursi ${item.seatNumber}`}
-                        title={
-                          item.label === 'detector_false_positive'
-                            ? 'False Positive (klik lagi untuk batalkan label)'
-                            : 'Tandai False Positive (Arsip Non-Destruktif)'
-                        }
-                        onClick={() => handleLabelEvidence(item, 'detector_false_positive')}
-                        className={
-                          item.label === 'detector_false_positive'
-                            ? 'border-emerald-600 bg-emerald-100 text-emerald-950 hover:bg-emerald-200 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-100'
-                            : 'border-emerald-300 text-emerald-900 hover:bg-emerald-50 dark:border-emerald-800/70 dark:text-emerald-200 dark:hover:bg-emerald-950/60'
-                        }
-                      >
-                        <ShieldCheck className="h-4 w-4" />
-                      </Button>
+                    <div className="flex justify-end gap-1">
                       <Button
                         type="button"
                         variant="outline"
@@ -1104,69 +798,6 @@ function IwanEvidenceContent() {
                   alt={`Bukti layar penuh ${selectedEvidence.deviceLabel}`}
                   className="max-h-[70vh] w-full object-contain"
                 />
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2">
-                <span className="text-xs font-medium text-muted-foreground">
-                  Label dataset ML (non-destruktif):
-                  {selectedEvidence.label && EVIDENCE_LABEL_META[selectedEvidence.label] ? (
-                    <Badge
-                      variant="outline"
-                      className={`ml-2 px-1.5 py-0 text-[11px] ${EVIDENCE_LABEL_META[selectedEvidence.label].className}`}
-                    >
-                      {EVIDENCE_LABEL_META[selectedEvidence.label].label}
-                    </Badge>
-                  ) : null}
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={labelingId === selectedEvidence.id}
-                    aria-pressed={selectedEvidence.label === 'confirmed_violation'}
-                    onClick={() => handleLabelEvidence(selectedEvidence, 'confirmed_violation')}
-                    className={
-                      selectedEvidence.label === 'confirmed_violation'
-                        ? 'border-red-600 bg-red-100 text-red-900 hover:bg-red-200 dark:border-red-500 dark:bg-red-950 dark:text-red-100'
-                        : undefined
-                    }
-                  >
-                    <ShieldAlert className="h-4 w-4 text-red-700 dark:text-red-300" />
-                    Pelanggaran (Positif)
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={labelingId === selectedEvidence.id}
-                    aria-pressed={selectedEvidence.label === 'detector_false_positive'}
-                    onClick={() => handleLabelEvidence(selectedEvidence, 'detector_false_positive')}
-                    className={
-                      selectedEvidence.label === 'detector_false_positive'
-                        ? 'border-emerald-600 bg-emerald-100 text-emerald-950 hover:bg-emerald-200 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-100'
-                        : undefined
-                    }
-                  >
-                    <ShieldCheck className="h-4 w-4 text-emerald-800 dark:text-emerald-300" />
-                    False Positive
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={labelingId === selectedEvidence.id}
-                    aria-pressed={selectedEvidence.label === 'allowed_context'}
-                    onClick={() => handleLabelEvidence(selectedEvidence, 'allowed_context')}
-                    className={
-                      selectedEvidence.label === 'allowed_context'
-                        ? 'border-sky-600 bg-sky-100 text-sky-950 hover:bg-sky-200 dark:border-sky-500 dark:bg-sky-950 dark:text-sky-100'
-                        : undefined
-                    }
-                  >
-                    <CheckCircle2 className="h-4 w-4 text-sky-800 dark:text-sky-300" />
-                    Diizinkan
-                  </Button>
-                </div>
               </div>
               <DialogFooter className="flex-wrap justify-between gap-2 sm:justify-end">
                 <Button asChild variant="outline" size="sm">
