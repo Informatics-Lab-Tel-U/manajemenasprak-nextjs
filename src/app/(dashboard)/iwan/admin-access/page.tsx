@@ -591,7 +591,7 @@ export default function IwanAdminAccessPage() {
                   {unlockCodes.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
-                        Belum ada kode OTP. Klik Buat Kode OTP untuk membuat kode baru.
+                        Belum ada kode OTP.
                       </TableCell>
                     </TableRow>
                   ) : (
@@ -729,9 +729,9 @@ export default function IwanAdminAccessPage() {
       <AlertDialog open={Boolean(reissuingToken)} onOpenChange={(open) => !open && setReissuingToken(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Terbitkan Ulang Kode Aktivasi?</AlertDialogTitle>
+            <AlertDialogTitle>Terbitkan Ulang Kode?</AlertDialogTitle>
             <AlertDialogDescription>
-              Kode baru akan dibuat untuk konsol <strong>{reissuingToken?.label}</strong> dan token lamanya langsung dicabut. Gunakan ini untuk memindahkan konsol ke PC lain. Konsol harus aktivasi ulang dengan kode baru.
+              Token lama <strong>{reissuingToken?.label}</strong> akan dicabut dan konsol perlu aktivasi ulang dengan kode baru.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -747,9 +747,9 @@ export default function IwanAdminAccessPage() {
       <AlertDialog open={Boolean(deletingToken)} onOpenChange={(open) => !open && setDeletingToken(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Cabut Akses IWAN Admin?</AlertDialogTitle>
+            <AlertDialogTitle>Cabut Akses Konsol?</AlertDialogTitle>
             <AlertDialogDescription>
-              Token akses untuk konsol <strong>{deletingToken?.label}</strong> akan dicabut. Laptop aslab tidak dapat lagi mengambil daftar PC atau mengakses stream setelahnya.
+              Token untuk <strong>{deletingToken?.label}</strong> akan dicabut sehingga konsol terputus dari MANAS.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
