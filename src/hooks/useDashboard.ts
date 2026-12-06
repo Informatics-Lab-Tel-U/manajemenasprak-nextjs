@@ -1,4 +1,3 @@
-/* eslint-disable react-doctor/exhaustive-deps */
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -45,23 +44,34 @@ export function useDashboard(
   const [loading, setLoading] = useState(Boolean(selectedTerm));
   const [error, setError] = useState<Error | null>(null);
 
-  const lastFetchedTermRef = useRef<string>('');
+  const lastFetchedKeyRef = useRef<string>('');
+  const inFlightKeyRef = useRef<string | null>(null);
+  const latestKeyRef = useRef<string>('');
 
   const fetchDashboardData = useCallback(
     async (term: string) => {
       if (!term) return;
-      if (term === lastFetchedTermRef.current) {
+      const fetchKey = `${term}:${activeModul}`;
+      if (fetchKey === lastFetchedKeyRef.current) {
         setLoading(false);
         return;
       }
+      if (fetchKey === inFlightKeyRef.current) {
+        return;
+      }
 
+      inFlightKeyRef.current = fetchKey;
+      latestKeyRef.current = fetchKey;
       setLoading(true);
+      setError(null);
       try {
         const [jadwalResult, penggantiResult, statsRes] = await Promise.all([
           jadwalFetcher.fetchJadwalByTerm(term),
           jadwalFetcher.fetchJadwalPengganti(activeModul),
           fetch(`/api/stats?term=${encodeURIComponent(term)}`),
         ]);
+
+        if (latestKeyRef.current !== fetchKey) return;
 
         if (jadwalResult.ok && jadwalResult.data) {
           setRawJadwal(jadwalResult.data);
@@ -72,37 +82,41 @@ export function useDashboard(
         }
 
         const statsJson = await statsRes.json();
+        if (latestKeyRef.current !== fetchKey) return;
         if (statsJson?.ok && statsJson.data) {
           setStats(statsJson.data as DashboardStats);
         }
 
-        lastFetchedTermRef.current = term;
+        lastFetchedKeyRef.current = fetchKey;
       } catch (err: unknown) {
+        if (latestKeyRef.current !== fetchKey) return;
         if (err instanceof Error) {
           setError(err);
         } else {
           setError(new Error('An unknown error occurred'));
         }
       } finally {
-        setLoading(false);
+        if (inFlightKeyRef.current === fetchKey) {
+          inFlightKeyRef.current = null;
+        }
+        if (latestKeyRef.current === fetchKey) {
+          setLoading(false);
+        }
       }
     },
     [activeModul]
   );
 
   useEffect(() => {
-    if (!selectedTerm) {
-      setLoading(false);
-      return;
-    }
+    if (!selectedTerm) return;
 
-    if (selectedTerm === lastFetchedTermRef.current) {
-      setLoading(false);
+    const fetchKey = `${selectedTerm}:${activeModul}`;
+    if (fetchKey === lastFetchedKeyRef.current || fetchKey === inFlightKeyRef.current) {
       return;
     }
 
     void fetchDashboardData(selectedTerm);
-  }, [selectedTerm, fetchDashboardData]);
+  }, [selectedTerm, activeModul, fetchDashboardData]);
 
   return {
     terms,
@@ -110,7 +124,7 @@ export function useDashboard(
     stats,
     rawJadwal,
     jadwalPengganti,
-    loading,
+    loading: Boolean(selectedTerm) && loading,
     error,
   };
 }

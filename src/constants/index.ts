@@ -5,6 +5,12 @@
 export const ACTIVE_YEARS_THRESHOLD = 6;
 export const HIDE_ASLAB_YEAR = true;
 
+export const MANAS_BIRTH_DATE = {
+  year: 2026,
+  month: '01',
+  day: '27',
+} as const;
+
 export const DAYS = ['SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT', 'SABTU'];
 
 export const ROOMS = [

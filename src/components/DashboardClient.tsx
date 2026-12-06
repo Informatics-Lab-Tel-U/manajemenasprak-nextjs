@@ -8,6 +8,7 @@ import { id } from 'date-fns/locale';
 import { Users, BookOpen, AlertTriangle, Activity, Calendar, LayoutGrid } from 'lucide-react';
 
 import { StatCard } from '@/components/ui/StatCard';
+import { BirthdayConfetti } from '@/components/BirthdayConfetti';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ROOMS } from '@/constants';
@@ -103,6 +104,7 @@ export default function DashboardClient({
 
   return (
     <div className="space-y-6 pb-8">
+      <BirthdayConfetti />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">
           <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
