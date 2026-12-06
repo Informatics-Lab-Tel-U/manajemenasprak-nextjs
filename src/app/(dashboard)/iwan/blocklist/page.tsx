@@ -6,7 +6,6 @@ import { fetchIwanData } from '@/lib/iwanPolling';
 import {
   classifyPattern,
   DEFAULT_FILE_SHARE_DOMAINS,
-  DEFAULT_FORBIDDEN_PATTERNS,
   MAX_FORBIDDEN_PATTERNS,
   MAX_PATTERN_LENGTH,
   MIN_KEYWORD_WARN_LENGTH,
@@ -44,6 +43,7 @@ import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -65,11 +65,12 @@ import { toast } from 'sonner';
 import {
   AlertTriangle,
   Check,
+  ChevronLeft,
+  ChevronRight,
   FilePenLine,
   Globe,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   ShieldBan,
   Tag,
@@ -80,6 +81,80 @@ const TABLE_EDGE_PADDING =
   '[&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4';
 
 const FILE_SHARE_SET = new Set<string>(DEFAULT_FILE_SHARE_DOMAINS);
+
+interface TablePaginationProps {
+  currentPage: number;
+  totalPages: number;
+  pageSize: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
+}
+
+function TablePagination({
+  currentPage,
+  totalPages,
+  pageSize,
+  onPageChange,
+  onPageSizeChange,
+}: TablePaginationProps) {
+  return (
+    <div className="mt-4 flex flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-0">
+      <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
+        <p className="text-sm font-medium whitespace-nowrap">Baris per halaman</p>
+        <Select
+          value={`${pageSize}`}
+          onValueChange={(value) => {
+            onPageSizeChange(Number(value));
+            onPageChange(1);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-full sm:w-[70px]">
+            <SelectValue placeholder={pageSize} />
+          </SelectTrigger>
+          <SelectContent side="top">
+            <SelectGroup>
+              {[10, 20, 30, 50].map((size) => (
+                <SelectItem key={size} value={`${size}`}>
+                  {size}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end sm:gap-0">
+        <div className="order-3 flex w-full items-center justify-center text-sm font-medium tabular-nums sm:order-none sm:w-auto sm:min-w-[120px]">
+          Halaman {currentPage} dari {totalPages}
+        </div>
+        <div className="order-2 flex justify-between gap-2 sm:order-none sm:ml-4 sm:justify-end sm:gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+            disabled={currentPage <= 1}
+            className="flex-1 sm:flex-none"
+          >
+            <ChevronLeft className="h-4 w-4 shrink-0" />
+            <span className="ml-1 hidden sm:inline">Sebelumnya</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+            disabled={currentPage >= totalPages}
+            className="flex-1 sm:flex-none"
+          >
+            <span className="hidden sm:inline">Berikutnya</span>
+            <ChevronRight className="h-4 w-4 shrink-0 sm:ml-1" />
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 type TypeFilter = 'ALL' | 'domain' | 'keyword';
 
@@ -107,12 +182,15 @@ export default function IwanBlocklistPage() {
   const [searchQuery, setSearchQuery] = React.useState('');
   const [feedSearchQuery, setFeedSearchQuery] = React.useState('');
   const [typeFilter, setTypeFilter] = React.useState<TypeFilter>('ALL');
+  const [manualPage, setManualPage] = React.useState(1);
+  const [manualPageSize, setManualPageSize] = React.useState(10);
+  const [feedPage, setFeedPage] = React.useState(1);
+  const [feedPageSize, setFeedPageSize] = React.useState(10);
   const [selectedPatterns, setSelectedPatterns] = React.useState<Set<string>>(() => new Set());
 
   const [isBulkEditOpen, setIsBulkEditOpen] = React.useState(false);
   const [bulkDraftText, setBulkDraftText] = React.useState('');
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = React.useState(false);
-  const [isResetConfirmOpen, setIsResetConfirmOpen] = React.useState(false);
 
   const applyPolicyState = React.useCallback((data: IwanPolicyState) => {
     setPatterns(data.forbiddenPatterns);
@@ -296,13 +374,39 @@ export default function IwanBlocklistPage() {
     });
   }, [patterns, searchQuery, typeFilter]);
 
+  const manualTotalPages = Math.max(1, Math.ceil(filteredPatterns.length / manualPageSize));
+  const safeManualPage = Math.min(manualPage, manualTotalPages);
+  const paginatedPatterns = React.useMemo(
+    () =>
+      filteredPatterns.slice(
+        (safeManualPage - 1) * manualPageSize,
+        safeManualPage * manualPageSize,
+      ),
+    [filteredPatterns, safeManualPage, manualPageSize],
+  );
+
+  const feedTotalPages = Math.max(1, Math.ceil(filteredFeedDomains.length / feedPageSize));
+  const safeFeedPage = Math.min(feedPage, feedTotalPages);
+  const paginatedFeedDomains = React.useMemo(
+    () =>
+      filteredFeedDomains.slice(
+        (safeFeedPage - 1) * feedPageSize,
+        safeFeedPage * feedPageSize,
+      ),
+    [filteredFeedDomains, safeFeedPage, feedPageSize],
+  );
+
   const activeSelectedCount = React.useMemo(
     () => filteredPatterns.filter((p) => selectedPatterns.has(p)).length,
     [filteredPatterns, selectedPatterns],
   );
-  const allFilteredSelected =
-    filteredPatterns.length > 0 && activeSelectedCount === filteredPatterns.length;
-  const someFilteredSelected = activeSelectedCount > 0 && !allFilteredSelected;
+  const pageSelectedCount = React.useMemo(
+    () => paginatedPatterns.filter((p) => selectedPatterns.has(p)).length,
+    [paginatedPatterns, selectedPatterns],
+  );
+  const allPageSelected =
+    paginatedPatterns.length > 0 && pageSelectedCount === paginatedPatterns.length;
+  const somePageSelected = pageSelectedCount > 0 && !allPageSelected;
 
   async function handleRemoveSingle(pattern: string) {
     const next = patterns.filter((item) => item !== pattern);
@@ -343,21 +447,10 @@ export default function IwanBlocklistPage() {
     }
   }
 
-  async function handleConfirmResetDefault() {
-    const ok = await commitPatterns(
-      [...DEFAULT_FORBIDDEN_PATTERNS],
-      'Daftar blokir dikembalikan ke pengaturan default',
-    );
-    if (ok) {
-      setSelectedPatterns(new Set());
-      setIsResetConfirmOpen(false);
-    }
-  }
-
-  const toggleSelectAll = (checked: boolean) => {
+  const toggleSelectPage = (checked: boolean) => {
     setSelectedPatterns((prev) => {
       const next = new Set(prev);
-      for (const pattern of filteredPatterns) {
+      for (const pattern of paginatedPatterns) {
         if (checked) next.add(pattern);
         else next.delete(pattern);
       }
@@ -485,7 +578,10 @@ export default function IwanBlocklistPage() {
               <Input
                 placeholder="Cari aturan..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setManualPage(1);
+                }}
                 className="pl-8"
                 aria-label="Cari aturan daftar blokir"
               />
@@ -494,7 +590,10 @@ export default function IwanBlocklistPage() {
             <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
               <Select
                 value={typeFilter}
-                onValueChange={(value) => setTypeFilter(value as TypeFilter)}
+                onValueChange={(value) => {
+                  setTypeFilter(value as TypeFilter);
+                  setManualPage(1);
+                }}
               >
                 <SelectTrigger className="w-full sm:w-[170px]" aria-label="Filter tipe aturan">
                   <SelectValue placeholder="Semua Tipe" />
@@ -505,17 +604,6 @@ export default function IwanBlocklistPage() {
                   <SelectItem value="keyword">Kata Kunci</SelectItem>
                 </SelectContent>
               </Select>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={isLoading || isSaving}
-                onClick={() => setIsResetConfirmOpen(true)}
-              >
-                <RotateCcw data-icon="inline-start" />
-                Reset Default
-              </Button>
             </div>
           </div>
 
@@ -526,6 +614,17 @@ export default function IwanBlocklistPage() {
                 {activeSelectedCount} aturan dipilih
               </span>
               <div className="flex flex-wrap items-center gap-2">
+                {filteredPatterns.length > paginatedPatterns.length &&
+                  activeSelectedCount < filteredPatterns.length && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSelectedPatterns(new Set(filteredPatterns))}
+                    >
+                      Pilih semua ({filteredPatterns.length})
+                    </Button>
+                  )}
                 <Button
                   type="button"
                   variant="ghost"
@@ -557,11 +656,11 @@ export default function IwanBlocklistPage() {
                   <TableHead className="w-10">
                     <Checkbox
                       checked={
-                        allFilteredSelected ? true : someFilteredSelected ? 'indeterminate' : false
+                        allPageSelected ? true : somePageSelected ? 'indeterminate' : false
                       }
-                      onCheckedChange={(checked) => toggleSelectAll(checked === true)}
-                      aria-label="Pilih semua aturan yang tampil"
-                      disabled={filteredPatterns.length === 0 || isSaving}
+                      onCheckedChange={(checked) => toggleSelectPage(checked === true)}
+                      aria-label="Pilih semua baris di halaman ini"
+                      disabled={paginatedPatterns.length === 0 || isSaving}
                     />
                   </TableHead>
                   <TableHead className="w-16">No.</TableHead>
@@ -598,6 +697,7 @@ export default function IwanBlocklistPage() {
                             onClick={() => {
                               setSearchQuery('');
                               setTypeFilter('ALL');
+                              setManualPage(1);
                             }}
                           >
                             Reset Filter
@@ -607,10 +707,11 @@ export default function IwanBlocklistPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredPatterns.map((pattern, index) => {
+                  paginatedPatterns.map((pattern, index) => {
                     const kind = classifyPattern(pattern);
                     const isShortKeyword =
                       kind === 'keyword' && pattern.length < MIN_KEYWORD_WARN_LENGTH;
+                    const rowNumber = (safeManualPage - 1) * manualPageSize + index + 1;
                     return (
                       <TableRow key={pattern}>
                         <TableCell>
@@ -624,7 +725,7 @@ export default function IwanBlocklistPage() {
                           />
                         </TableCell>
                         <TableCell className="font-medium tabular-nums">
-                          {index + 1}
+                          {rowNumber}
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-wrap items-center gap-2">
@@ -677,6 +778,14 @@ export default function IwanBlocklistPage() {
               </TableBody>
             </Table>
           </div>
+
+          <TablePagination
+            currentPage={safeManualPage}
+            totalPages={manualTotalPages}
+            pageSize={manualPageSize}
+            onPageChange={setManualPage}
+            onPageSizeChange={setManualPageSize}
+          />
         </TabsContent>
 
         <TabsContent value="feed" className="space-y-4">
@@ -686,7 +795,10 @@ export default function IwanBlocklistPage() {
               <Input
                 placeholder="Cari domain feed..."
                 value={feedSearchQuery}
-                onChange={(e) => setFeedSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setFeedSearchQuery(e.target.value);
+                  setFeedPage(1);
+                }}
                 className="pl-8"
                 aria-label="Cari domain feed Nullgen"
               />
@@ -755,9 +867,11 @@ export default function IwanBlocklistPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredFeedDomains.map((domain, index) => (
+                  paginatedFeedDomains.map((domain, index) => (
                     <TableRow key={domain}>
-                      <TableCell className="font-medium tabular-nums">{index + 1}</TableCell>
+                      <TableCell className="font-medium tabular-nums">
+                        {(safeFeedPage - 1) * feedPageSize + index + 1}
+                      </TableCell>
                       <TableCell className="font-medium text-foreground break-words">
                         {domain}
                       </TableCell>
@@ -775,6 +889,14 @@ export default function IwanBlocklistPage() {
               </TableBody>
             </Table>
           </div>
+
+          <TablePagination
+            currentPage={safeFeedPage}
+            totalPages={feedTotalPages}
+            pageSize={feedPageSize}
+            onPageChange={setFeedPage}
+            onPageSizeChange={setFeedPageSize}
+          />
         </TabsContent>
       </Tabs>
 
@@ -974,24 +1096,6 @@ export default function IwanBlocklistPage() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {isSaving ? 'Menghapus...' : 'Hapus Aturan'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Konfirmasi Reset Default */}
-      <AlertDialog open={isResetConfirmOpen} onOpenChange={setIsResetConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Reset ke Default?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Daftar blokir akan dikembalikan ke {DEFAULT_FORBIDDEN_PATTERNS.length} aturan bawaan.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isSaving}>Batal</AlertDialogCancel>
-            <AlertDialogAction disabled={isSaving} onClick={() => void handleConfirmResetDefault()}>
-              {isSaving ? 'Mereset...' : 'Reset & Sinkronkan'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
