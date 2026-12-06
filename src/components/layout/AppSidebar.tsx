@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
+  Ban,
   BookOpen,
   Calendar,
   ChevronRight,
@@ -162,6 +163,7 @@ const ALL_NAV_GROUPS: NavGroup[] = [
       { label: 'Ruangan & Sesi', href: '/iwan/rooms', icon: DoorOpen },
       { label: 'Pemetaan PC', href: '/iwan/devices', icon: Laptop },
       { label: 'Log Kecurangan', href: '/iwan/evidence', icon: ShieldAlert },
+      { label: 'Daftar Blokir', href: '/iwan/blocklist', icon: Ban },
       { label: 'Akses Admin', href: '/iwan/admin-access', icon: KeyRound },
     ],
   },
