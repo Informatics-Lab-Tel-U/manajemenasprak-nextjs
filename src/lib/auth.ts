@@ -34,12 +34,23 @@ const BACKEND_URL = process.env.HONO_BACKEND_URL || 'https://manajemenasprak-bac
 export async function getCurrentUser(): Promise<AuthUser | null> {
   const supabase = await createClient();
 
+  // Verify user authenticity with Supabase Auth before reading session.access_token;
+  // avoids reading unverified session.user from cookies.
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    return null;
+  }
+
   const {
     data: { session },
-    error: authError,
+    error: sessionError,
   } = await supabase.auth.getSession();
 
-  if (authError || !session?.user) {
+  if (sessionError || !session?.access_token) {
     return null;
   }
 
@@ -66,8 +77,8 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     }
 
     return {
-      id: session.user.id,
-      email: session.user.email ?? '',
+      id: user.id,
+      email: user.email ?? '',
       token: session.access_token,
       pengguna: pengguna as Pengguna,
     };

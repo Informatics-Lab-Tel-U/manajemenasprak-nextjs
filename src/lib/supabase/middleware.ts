@@ -50,6 +50,33 @@ const SPOOFABLE_REQUEST_HEADERS = [
   'x-middleware-subrequest',
 ] as const;
 
+const AUTH_RESPONSE_CACHE_HEADERS = ['cache-control', 'expires', 'pragma'] as const;
+
+function applySupabaseCookies<T extends NextResponse>(target: T, source: NextResponse): T {
+  source.cookies.getAll().forEach((cookie) => {
+    target.cookies.set(cookie);
+  });
+  for (const headerName of AUTH_RESPONSE_CACHE_HEADERS) {
+    const value = source.headers.get(headerName);
+    if (value && !target.headers.has(headerName)) {
+      target.headers.set(headerName, value);
+    }
+  }
+  return target;
+}
+
+function redirectWithCookies(
+  request: NextRequest,
+  source: NextResponse,
+  pathname: string,
+  mutateUrl?: (url: URL) => void,
+): NextResponse {
+  const url = request.nextUrl.clone();
+  url.pathname = pathname;
+  if (mutateUrl) mutateUrl(url);
+  return applySupabaseCookies(NextResponse.redirect(url), source);
+}
+
 export async function updateSession(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isIwanApi = pathname.startsWith('/api/iwan/');
@@ -66,7 +93,7 @@ export async function updateSession(request: NextRequest) {
     requestHeaders.delete('x-external-api-key');
   }
 
-  const supabaseResponse = NextResponse.next({
+  let supabaseResponse = NextResponse.next({
     request: {
       headers: requestHeaders,
     },
@@ -129,23 +156,41 @@ export async function updateSession(request: NextRequest) {
         },
         setAll(cookiesToSet) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+          // Sync updated Cookie header so Server Components/API routes do not receive stale pre-refresh tokens.
+          const updatedCookieHeader = request.headers.get('cookie');
+          if (updatedCookieHeader !== null) {
+            requestHeaders.set('cookie', updatedCookieHeader);
+          } else {
+            requestHeaders.delete('cookie');
+          }
+          const previousCookies = supabaseResponse.cookies.getAll();
+          supabaseResponse = NextResponse.next({
+            request: {
+              headers: requestHeaders,
+            },
+          });
+          previousCookies.forEach((cookie) => supabaseResponse.cookies.set(cookie));
           cookiesToSet.forEach(({ name, value, options }) =>
             supabaseResponse.cookies.set(name, value, options)
+          );
+          supabaseResponse.headers.set(
+            'Cache-Control',
+            'private, no-cache, no-store, must-revalidate, max-age=0'
           );
         },
       },
     }
   );
 
+  const maintenancePromise = getMaintenanceStatus(process.env.HONO_BACKEND_URL);
+  // Refresh/validate session via getUser() before reading getSession() so /api/auth/me receives the fresh JWT.
+  const user = isIwanApi ? null : (await supabase.auth.getUser()).data.user;
   const [
-    { data: { user } },
     { data: { session } },
     isMaintenanceMode,
   ] = await Promise.all([
-    // /auth/me validates the session token for IWAN APIs; do not validate it twice here.
-    isIwanApi ? Promise.resolve({ data: { user: null } }) : supabase.auth.getUser(),
     supabase.auth.getSession(),
-    getMaintenanceStatus(process.env.HONO_BACKEND_URL),
+    maintenancePromise,
   ]);
 
   const token = session?.access_token;
@@ -186,32 +231,34 @@ export async function updateSession(request: NextRequest) {
   }
 
   if (!isMaintenanceMode && pathname === '/maintenance') {
-    const url = request.nextUrl.clone();
-    url.pathname = '/';
-    return NextResponse.redirect(url);
+    return redirectWithCookies(request, supabaseResponse, '/');
   }
 
   if (isMaintenanceMode && !pathname.startsWith('/api/auth')) {
     const isAdmin = pengguna?.role === 'ADMIN';
 
     if (!isAdmin && pathname !== '/maintenance' && pathname !== '/login') {
-      const url = request.nextUrl.clone();
-      url.pathname = '/maintenance';
-      return NextResponse.redirect(url);
+      return redirectWithCookies(request, supabaseResponse, '/maintenance');
     }
   }
 
   if (isIwanApi) {
     if (!token || authRejected) {
-      return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
+      return applySupabaseCookies(
+        NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 }),
+        supabaseResponse,
+      );
     }
     if (pengguna) {
       const apiRole = pengguna.role as Role | undefined;
       const apiStatus = (pengguna.status || 'ACTIVE') as 'PENDING' | 'ACTIVE' | 'REJECTED';
       if (!apiRole || pengguna.deleted_at || apiStatus !== 'ACTIVE') {
-        return NextResponse.json(
-          { ok: false, error: 'Forbidden: Account is not active' },
-          { status: 403 }
+        return applySupabaseCookies(
+          NextResponse.json(
+            { ok: false, error: 'Forbidden: Account is not active' },
+            { status: 403 },
+          ),
+          supabaseResponse,
         );
       }
 
@@ -221,9 +268,12 @@ export async function updateSession(request: NextRequest) {
         (apiAalData?.currentLevel === 'aal1' && apiAalData?.nextLevel === 'aal2') ||
         (isMfaRequiredForUser(effectiveUser, apiRole) && apiAalData?.currentLevel !== 'aal2')
       ) {
-        return NextResponse.json(
-          { ok: false, error: 'Forbidden: Two-Factor Authentication (AAL2) required' },
-          { status: 403 }
+        return applySupabaseCookies(
+          NextResponse.json(
+            { ok: false, error: 'Forbidden: Two-Factor Authentication (AAL2) required' },
+            { status: 403 },
+          ),
+          supabaseResponse,
         );
       }
     }
@@ -237,24 +287,27 @@ export async function updateSession(request: NextRequest) {
       status: upstream.status,
       headers: upstream.headers,
     });
-    supabaseResponse.cookies.getAll().forEach((cookie) => {
-      response.cookies.set(cookie);
-    });
-    return response;
+    return applySupabaseCookies(response, supabaseResponse);
   }
 
   if (pathname.startsWith('/api/')) {
     if (!user || !pengguna) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return applySupabaseCookies(
+        NextResponse.json({ error: 'Unauthorized' }, { status: 401 }),
+        supabaseResponse,
+      );
     }
 
     const apiRole = pengguna?.role as Role | undefined;
     const apiStatus = (pengguna?.status || 'ACTIVE') as 'PENDING' | 'ACTIVE' | 'REJECTED';
 
     if (!apiRole || pengguna?.deleted_at || apiStatus !== 'ACTIVE') {
-      return NextResponse.json(
-        { error: 'Forbidden: Account is not active' },
-        { status: 403 }
+      return applySupabaseCookies(
+        NextResponse.json(
+          { error: 'Forbidden: Account is not active' },
+          { status: 403 },
+        ),
+        supabaseResponse,
       );
     }
 
@@ -263,9 +316,12 @@ export async function updateSession(request: NextRequest) {
       (apiAalData?.currentLevel === 'aal1' && apiAalData?.nextLevel === 'aal2') ||
       (isMfaRequiredForUser(user, apiRole) && apiAalData?.currentLevel !== 'aal2')
     ) {
-      return NextResponse.json(
-        { error: 'Forbidden: Two-Factor Authentication (AAL2) required' },
-        { status: 403 }
+      return applySupabaseCookies(
+        NextResponse.json(
+          { error: 'Forbidden: Two-Factor Authentication (AAL2) required' },
+          { status: 403 },
+        ),
+        supabaseResponse,
       );
     }
 
@@ -275,10 +331,7 @@ export async function updateSession(request: NextRequest) {
       requestHeaders.set('x-auth-user', Buffer.from(JSON.stringify(authUser)).toString('base64'));
     }
     const apiResponse = NextResponse.next({ request: { headers: requestHeaders } });
-    supabaseResponse.cookies.getAll().forEach((cookie) => {
-      apiResponse.cookies.set(cookie.name, cookie.value);
-    });
-    return apiResponse;
+    return applySupabaseCookies(apiResponse, supabaseResponse);
   }
 
   if (isPublicPath(pathname)) {
@@ -289,9 +342,7 @@ export async function updateSession(request: NextRequest) {
   }
 
   if (!user || !pengguna) {
-    const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = AUTH_CONFIG.paths.login;
-    return NextResponse.redirect(loginUrl);
+    return redirectWithCookies(request, supabaseResponse, AUTH_CONFIG.paths.login);
   }
 
   if (penggunaError) {
@@ -303,18 +354,14 @@ export async function updateSession(request: NextRequest) {
 
   if (status === 'PENDING') {
     if (pathname !== AUTH_CONFIG.paths.pendingApproval) {
-      const pendingUrl = request.nextUrl.clone();
-      pendingUrl.pathname = AUTH_CONFIG.paths.pendingApproval;
-      return NextResponse.redirect(pendingUrl);
+      return redirectWithCookies(request, supabaseResponse, AUTH_CONFIG.paths.pendingApproval);
     }
     return supabaseResponse;
   }
 
   if (status === 'REJECTED') {
     if (pathname !== AUTH_CONFIG.paths.rejected) {
-      const rejectedUrl = request.nextUrl.clone();
-      rejectedUrl.pathname = AUTH_CONFIG.paths.rejected;
-      return NextResponse.redirect(rejectedUrl);
+      return redirectWithCookies(request, supabaseResponse, AUTH_CONFIG.paths.rejected);
     }
     return supabaseResponse;
   }
@@ -324,18 +371,14 @@ export async function updateSession(request: NextRequest) {
 
     if (aalData?.currentLevel === 'aal1' && aalData?.nextLevel === 'aal2') {
       if (pathname !== AUTH_CONFIG.paths.verify2fa) {
-        const verifyUrl = request.nextUrl.clone();
-        verifyUrl.pathname = AUTH_CONFIG.paths.verify2fa;
-        return NextResponse.redirect(verifyUrl);
+        return redirectWithCookies(request, supabaseResponse, AUTH_CONFIG.paths.verify2fa);
       }
       return supabaseResponse;
     }
 
     if (isMfaRequiredForUser(user, role) && aalData?.nextLevel !== 'aal2') {
       if (pathname !== AUTH_CONFIG.paths.setup2fa) {
-        const setupUrl = request.nextUrl.clone();
-        setupUrl.pathname = AUTH_CONFIG.paths.setup2fa;
-        return NextResponse.redirect(setupUrl);
+        return redirectWithCookies(request, supabaseResponse, AUTH_CONFIG.paths.setup2fa);
       }
       return supabaseResponse;
     }
@@ -344,39 +387,30 @@ export async function updateSession(request: NextRequest) {
       aalData?.currentLevel === 'aal2'
     ) {
       const destination = role ? ROLE_DEFAULT_REDIRECT[role] : '/';
-      const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = destination;
-      return NextResponse.redirect(redirectUrl);
+      return redirectWithCookies(request, supabaseResponse, destination);
     }
   }
 
   if (status === 'ACTIVE' && (pathname === AUTH_CONFIG.paths.pendingApproval || pathname === AUTH_CONFIG.paths.rejected)) {
     const destination = role ? ROLE_DEFAULT_REDIRECT[role] : '/';
-    const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = destination;
-    return NextResponse.redirect(redirectUrl);
+    return redirectWithCookies(request, supabaseResponse, destination);
   }
 
   if (pathname === AUTH_CONFIG.paths.login) {
     const destination = role ? ROLE_DEFAULT_REDIRECT[role] : '/';
-    const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = destination;
-    return NextResponse.redirect(redirectUrl);
+    return redirectWithCookies(request, supabaseResponse, destination);
   }
 
   if (!role || pengguna?.deleted_at) {
     await supabase.auth.signOut();
-    const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = AUTH_CONFIG.paths.login;
-    loginUrl.searchParams.set('error', 'no-profile');
-    return NextResponse.redirect(loginUrl);
+    return redirectWithCookies(request, supabaseResponse, AUTH_CONFIG.paths.login, (url) => {
+      url.searchParams.set('error', 'no-profile');
+    });
   }
 
   if (!hasAccess(role, pathname)) {
     const fallback = ROLE_DEFAULT_REDIRECT[role];
-    const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = fallback;
-    return NextResponse.redirect(redirectUrl);
+    return redirectWithCookies(request, supabaseResponse, fallback);
   }
 
   const authUser = {
@@ -393,9 +427,5 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  supabaseResponse.cookies.getAll().forEach((cookie) => {
-    finalResponse.cookies.set(cookie.name, cookie.value);
-  });
-
-  return finalResponse;
+  return applySupabaseCookies(finalResponse, supabaseResponse);
 }
