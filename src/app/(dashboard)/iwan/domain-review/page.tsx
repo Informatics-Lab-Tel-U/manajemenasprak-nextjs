@@ -1,0 +1,658 @@
+'use client';
+
+import * as React from 'react';
+import { useIwanPolling } from '@/hooks/useIwanPolling';
+import { fetchIwanData } from '@/lib/iwanPolling';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { StatCard } from '@/components/ui/StatCard';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
+import { toast } from 'sonner';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Eye,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldBan,
+  ShieldCheck,
+} from 'lucide-react';
+
+const TABLE_EDGE_PADDING =
+  '[&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4';
+
+export interface DomainKnowledgeRow {
+  id: string;
+  hostname: string;
+  course_policy: string;
+  decision: 'allow' | 'review' | 'block';
+  source: 'admin_policy' | 'verified_kb' | 'ai_enrichment';
+  category: string;
+  risk_level: 'low' | 'medium' | 'high';
+  confidence: number | null;
+  reason_id: string | null;
+  model: string | null;
+  verified_by: string | null;
+  verified_at: string | null;
+  updated_at: string;
+}
+
+type StatusTab = 'review' | 'all' | 'block' | 'allow';
+type RiskFilter = 'ALL' | 'high' | 'medium' | 'low';
+
+const CATEGORY_LABELS: Record<string, string> = {
+  coding_docs: 'Dokumentasi',
+  ai_assistant: 'Asisten AI',
+  remote_desktop: 'Remote Desktop',
+  exam_cheating: 'Indikasi Curang',
+  social_messaging: 'Pesan / Sosial',
+  search_engine: 'Pencarian',
+  entertainment: 'Hiburan',
+  cloud_storage: 'Cloud Storage',
+  unknown: 'Belum Dikenal',
+};
+
+const RISK_LABELS: Record<DomainKnowledgeRow['risk_level'], string> = {
+  high: 'Tinggi',
+  medium: 'Sedang',
+  low: 'Rendah',
+};
+
+const DECISION_LABELS: Record<DomainKnowledgeRow['decision'], string> = {
+  review: 'Tinjauan',
+  block: 'Diblokir',
+  allow: 'Diizinkan',
+};
+
+function categoryLabel(category: string): string {
+  return CATEGORY_LABELS[category] ?? category;
+}
+
+export default function IwanDomainReviewPage() {
+  const [rows, setRows] = React.useState<DomainKnowledgeRow[]>([]);
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [busyKey, setBusyKey] = React.useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = React.useState<StatusTab>('review');
+  const [riskFilter, setRiskFilter] = React.useState<RiskFilter>('ALL');
+  const [searchQuery, setSearchQuery] = React.useState('');
+  const [page, setPage] = React.useState(1);
+  const [pageSize, setPageSize] = React.useState(10);
+
+  const [detailRow, setDetailRow] = React.useState<DomainKnowledgeRow | null>(null);
+  const [reviewNote, setReviewNote] = React.useState('');
+
+  const [isEnqueueOpen, setIsEnqueueOpen] = React.useState(false);
+  const [enqueueInput, setEnqueueInput] = React.useState('');
+  const [enqueuePolicy, setEnqueuePolicy] = React.useState('DEFAULT');
+  const [isSubmittingEnqueue, setIsSubmittingEnqueue] = React.useState(false);
+
+  const loadReviews = React.useCallback(async (signal?: AbortSignal) => {
+    try {
+      const data = await fetchIwanData<DomainKnowledgeRow[]>(
+        '/api/iwan/enrichment/reviews?limit=100',
+        signal,
+      );
+      if (signal?.aborted) return;
+      setRows(Array.isArray(data) ? data : []);
+      setLoadError(null);
+    } catch (err) {
+      if (signal?.aborted) return;
+      setLoadError(err instanceof Error ? err.message : 'Gagal memuat tinjauan domain');
+    } finally {
+      if (!signal?.aborted) setIsLoading(false);
+    }
+  }, []);
+
+  useIwanPolling(loadReviews, 0, 'Gagal memuat tinjauan domain');
+
+  const handleRefresh = React.useCallback(() => {
+    setIsLoading(true);
+    void loadReviews();
+  }, [loadReviews]);
+
+  async function submitDecision(
+    row: DomainKnowledgeRow,
+    decision: 'allow' | 'block',
+    note?: string,
+  ) {
+    const key = `${row.hostname}:${row.course_policy}`;
+    setBusyKey(key);
+    try {
+      const res = await fetch('/api/iwan/enrichment/review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hostname: row.hostname,
+          coursePolicy: row.course_policy,
+          decision,
+          note: note?.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal menyimpan keputusan');
+      }
+      setRows((prev) =>
+        prev.map((item) =>
+          item.hostname === row.hostname && item.course_policy === row.course_policy
+            ? { ...item, decision, source: 'verified_kb', updated_at: new Date().toISOString() }
+            : item,
+        ),
+      );
+      if (detailRow?.id === row.id) {
+        setDetailRow(null);
+        setReviewNote('');
+      }
+      toast.success(
+        decision === 'block'
+          ? `${row.hostname} ditandai blokir`
+          : `${row.hostname} ditandai aman`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan keputusan');
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleEnqueueSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const lines = enqueueInput
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (lines.length === 0) return;
+
+    setIsSubmittingEnqueue(true);
+    try {
+      const res = await fetch('/api/iwan/enrichment/enqueue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          coursePolicy: enqueuePolicy,
+          items: lines.map((hostname) => ({ hostname, activity: 'manual_check' })),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal menambahkan ke antrean');
+      }
+      toast.success(`${json.queued ?? 0} domain masuk antrean analisis`);
+      setEnqueueInput('');
+      setIsEnqueueOpen(false);
+      handleRefresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menambahkan domain');
+    } finally {
+      setIsSubmittingEnqueue(false);
+    }
+  }
+
+  const reviewCount = React.useMemo(
+    () => rows.filter((r) => r.decision === 'review').length,
+    [rows],
+  );
+  const blockCount = React.useMemo(
+    () => rows.filter((r) => r.decision === 'block').length,
+    [rows],
+  );
+  const allowCount = React.useMemo(
+    () => rows.filter((r) => r.decision === 'allow').length,
+    [rows],
+  );
+
+  const filteredRows = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (activeTab !== 'all' && row.decision !== activeTab) return false;
+      if (riskFilter !== 'ALL' && row.risk_level !== riskFilter) return false;
+      if (!q) return true;
+      return (
+        row.hostname.toLowerCase().includes(q) ||
+        categoryLabel(row.category).toLowerCase().includes(q) ||
+        row.course_policy.toLowerCase().includes(q)
+      );
+    });
+  }, [rows, activeTab, riskFilter, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedRows = React.useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredRows.slice(start, start + pageSize);
+  }, [filteredRows, safePage, pageSize]);
+
+  return (
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+          Tinjauan Domain
+        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={handleRefresh} disabled={isLoading}>
+            <RefreshCw data-icon="inline-start" />
+            Segarkan
+          </Button>
+          <Button type="button" size="sm" onClick={() => setIsEnqueueOpen(true)}>
+            <Plus data-icon="inline-start" />
+            Analisis Domain
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <StatCard
+          title="Perlu Tinjauan"
+          value={reviewCount}
+          headlineIcon={Clock}
+          description="Menunggu verifikasi"
+          loading={isLoading && rows.length === 0}
+          error={Boolean(loadError) && rows.length === 0}
+        />
+        <StatCard
+          title="Diblokir"
+          value={blockCount}
+          headlineIcon={ShieldBan}
+          description="Terverifikasi blokir"
+          loading={isLoading && rows.length === 0}
+          error={Boolean(loadError) && rows.length === 0}
+        />
+        <StatCard
+          title="Diizinkan"
+          value={allowCount}
+          headlineIcon={ShieldCheck}
+          description="Terverifikasi aman"
+          loading={isLoading && rows.length === 0}
+          error={Boolean(loadError) && rows.length === 0}
+        />
+      </div>
+
+      {loadError && !isLoading && (
+        <div className="flex flex-col items-start justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/5 p-4 sm:flex-row sm:items-center">
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium text-destructive">Gagal memuat tinjauan domain</p>
+            <p className="text-xs text-muted-foreground">{loadError}</p>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={handleRefresh}>
+            Coba Lagi
+          </Button>
+        </div>
+      )}
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => {
+          setActiveTab(v as StatusTab);
+          setPage(1);
+        }}
+        className="space-y-4"
+      >
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <TabsList>
+            <TabsTrigger value="review">Tinjauan ({reviewCount})</TabsTrigger>
+            <TabsTrigger value="all">Semua ({rows.length})</TabsTrigger>
+            <TabsTrigger value="block">Blokir ({blockCount})</TabsTrigger>
+            <TabsTrigger value="allow">Aman ({allowCount})</TabsTrigger>
+          </TabsList>
+
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Cari hostname..."
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
+                className="pl-8"
+                aria-label="Cari hostname domain"
+              />
+            </div>
+
+            <Select
+              value={riskFilter}
+              onValueChange={(v) => {
+                setRiskFilter(v as RiskFilter);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="w-full sm:w-[150px]" aria-label="Filter tingkat risiko">
+                <SelectValue placeholder="Semua Risiko" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="ALL">Semua Risiko</SelectItem>
+                  <SelectItem value="high">Risiko Tinggi</SelectItem>
+                  <SelectItem value="medium">Risiko Sedang</SelectItem>
+                  <SelectItem value="low">Risiko Rendah</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <TabsContent value={activeTab} className="mt-0 space-y-4">
+          <div className="rounded-md border">
+            <Table className={TABLE_EDGE_PADDING}>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Hostname</TableHead>
+                  <TableHead>Kategori</TableHead>
+                  <TableHead>Risiko</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Aksi</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoading && rows.length === 0 ? (
+                  Array.from({ length: 5 }).map((_, idx) => (
+                    <TableRow key={idx}>
+                      <TableCell><Skeleton className="h-4 w-40" /></TableCell>
+                      <TableCell><Skeleton className="h-4 w-24" /></TableCell>
+                      <TableCell><Skeleton className="h-5 w-16" /></TableCell>
+                      <TableCell><Skeleton className="h-5 w-20" /></TableCell>
+                      <TableCell className="text-right"><Skeleton className="ml-auto h-8 w-28" /></TableCell>
+                    </TableRow>
+                  ))
+                ) : paginatedRows.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="h-24 text-center text-sm text-muted-foreground">
+                      Belum ada data domain.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  paginatedRows.map((row) => {
+                    const rowKey = `${row.hostname}:${row.course_policy}`;
+                    const isBusy = busyKey === rowKey;
+                    return (
+                      <TableRow key={row.id}>
+                        <TableCell className="font-mono text-sm font-medium">
+                          {row.hostname}
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground">
+                          {categoryLabel(row.category)}
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={
+                              row.risk_level === 'high'
+                                ? 'destructive'
+                                : row.risk_level === 'medium'
+                                  ? 'secondary'
+                                  : 'outline'
+                            }
+                          >
+                            {RISK_LABELS[row.risk_level]}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={
+                              row.decision === 'block'
+                                ? 'destructive'
+                                : row.decision === 'allow'
+                                  ? 'outline'
+                                  : 'secondary'
+                            }
+                          >
+                            {DECISION_LABELS[row.decision]}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={`Detail ${row.hostname}`}
+                              onClick={() => {
+                                setReviewNote('');
+                                setDetailRow(row);
+                              }}
+                            >
+                              <Eye className="size-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isBusy || row.decision === 'allow'}
+                              onClick={() => void submitDecision(row, 'allow')}
+                            >
+                              <Check className="mr-1 size-3.5" />
+                              Aman
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="destructive"
+                              size="sm"
+                              disabled={isBusy || row.decision === 'block'}
+                              onClick={() => void submitDecision(row, 'block')}
+                            >
+                              <ShieldBan className="mr-1 size-3.5" />
+                              Blokir
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-medium whitespace-nowrap">Baris per halaman</p>
+              <Select
+                value={`${pageSize}`}
+                onValueChange={(v) => {
+                  setPageSize(Number(v));
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger size="sm" className="w-[70px]">
+                  <SelectValue placeholder={pageSize} />
+                </SelectTrigger>
+                <SelectContent side="top">
+                  <SelectGroup>
+                    {[10, 20, 30, 50].map((size) => (
+                      <SelectItem key={size} value={`${size}`}>
+                        {size}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 sm:justify-end">
+              <span className="text-sm font-medium tabular-nums">
+                Halaman {safePage} dari {totalPages}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={safePage <= 1}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  <span className="ml-1 hidden sm:inline">Sebelumnya</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={safePage >= totalPages}
+                >
+                  <span className="hidden sm:inline">Berikutnya</span>
+                  <ChevronRight className="ml-1 h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      {/* Detail & Review Dialog */}
+      <Dialog open={Boolean(detailRow)} onOpenChange={(open) => !open && setDetailRow(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-mono text-base">{detailRow?.hostname}</DialogTitle>
+          </DialogHeader>
+          {detailRow && (
+            <div className="space-y-4 text-sm">
+              <div className="grid grid-cols-2 gap-3 rounded-md border p-3">
+                <div>
+                  <p className="text-xs text-muted-foreground">Kategori</p>
+                  <p className="font-medium">{categoryLabel(detailRow.category)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Keyakinan</p>
+                  <p className="font-medium tabular-nums">
+                    {detailRow.confidence !== null
+                      ? `${Math.round(detailRow.confidence * 100)}%`
+                      : '-'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Kebijakan</p>
+                  <p className="font-mono text-xs">{detailRow.course_policy}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Model / Sumber</p>
+                  <p className="font-mono text-xs">{detailRow.model || detailRow.source}</p>
+                </div>
+              </div>
+
+              {detailRow.reason_id && (
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Alasan</Label>
+                  <p className="rounded-md bg-muted px-3 py-2 text-sm">{detailRow.reason_id}</p>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <Label htmlFor="review-note">Catatan (opsional)</Label>
+                <Textarea
+                  id="review-note"
+                  rows={2}
+                  value={reviewNote}
+                  onChange={(e) => setReviewNote(e.target.value)}
+                  placeholder="Alasan singkat..."
+                />
+              </div>
+
+              <DialogFooter className="gap-2 sm:gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busyKey !== null}
+                  onClick={() => void submitDecision(detailRow, 'allow', reviewNote)}
+                >
+                  Tandai Aman
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={busyKey !== null}
+                  onClick={() => void submitDecision(detailRow, 'block', reviewNote)}
+                >
+                  Blokir
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Manual Enqueue Dialog */}
+      <Dialog open={isEnqueueOpen} onOpenChange={setIsEnqueueOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Analisis Domain</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleEnqueueSubmit(e)} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="enqueue-domains">Hostname</Label>
+              <Textarea
+                id="enqueue-domains"
+                rows={4}
+                value={enqueueInput}
+                onChange={(e) => setEnqueueInput(e.target.value)}
+                placeholder={'contoh-ai.com\nquiz-helper.net'}
+                className="font-mono text-sm"
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="enqueue-policy">Konteks Kebijakan</Label>
+              <Select value={enqueuePolicy} onValueChange={setEnqueuePolicy}>
+                <SelectTrigger id="enqueue-policy">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="DEFAULT">DEFAULT</SelectItem>
+                    <SelectItem value="UJIAN_KETAT">UJIAN_KETAT</SelectItem>
+                    <SelectItem value="PRAKTIKUM_WEB">PRAKTIKUM_WEB</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsEnqueueOpen(false)}
+                disabled={isSubmittingEnqueue}
+              >
+                Batal
+              </Button>
+              <Button type="submit" disabled={isSubmittingEnqueue || !enqueueInput.trim()}>
+                {isSubmittingEnqueue ? 'Mengirim...' : 'Kirim ke Antrean'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

@@ -164,6 +164,7 @@ const ALL_NAV_GROUPS: NavGroup[] = [
       { label: 'Pemetaan PC', href: '/iwan/devices', icon: Laptop },
       { label: 'Log Kecurangan', href: '/iwan/evidence', icon: ShieldAlert },
       { label: 'Daftar Blokir', href: '/iwan/blocklist', icon: Ban },
+      { label: 'Tinjauan Domain', href: '/iwan/domain-review', icon: Shield },
       { label: 'Akses Admin', href: '/iwan/admin-access', icon: KeyRound },
     ],
   },
