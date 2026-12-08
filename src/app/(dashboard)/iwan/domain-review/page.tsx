@@ -74,6 +74,8 @@ const CATEGORY_LABELS: Record<string, string> = {
   coding_docs: 'Dokumentasi',
   ai_assistant: 'Asisten AI',
   remote_desktop: 'Remote Desktop',
+  proxy_vpn: 'VPN / Proxy',
+  code_sharing: 'Code Sharing',
   exam_cheating: 'Indikasi Curang',
   social_messaging: 'Pesan / Sosial',
   search_engine: 'Pencarian',
