@@ -81,6 +81,14 @@ const CATEGORY_LABELS: Record<string, string> = {
   search_engine: 'Pencarian',
   entertainment: 'Hiburan',
   cloud_storage: 'Cloud Storage',
+  file_sharing: 'Kirim File Anonim',
+  infrastructure: 'Infrastruktur / CDN',
+  analytics_ads: 'Iklan / Analytics',
+  education_lms: 'Pendidikan / LMS',
+  software_distribution: 'Distribusi Software',
+  news_media: 'Berita / Media',
+  commerce_finance: 'Belanja / Keuangan',
+  harmful_content: 'Konten Berbahaya',
   unknown: 'Belum Dikenal',
 };
 
