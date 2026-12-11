@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 import { useIwanPolling } from '@/hooks/useIwanPolling';
-import { fetchIwanData } from '@/lib/iwanPolling';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -68,6 +67,12 @@ export interface DomainKnowledgeRow {
 }
 
 type StatusTab = 'review' | 'all' | 'block' | 'allow';
+interface ReviewCounts {
+  review: number;
+  block: number;
+  allow: number;
+  total: number;
+}
 type RiskFilter = 'ALL' | 'high' | 'medium' | 'low';
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -128,22 +133,50 @@ export default function IwanDomainReviewPage() {
   const [enqueuePolicy, setEnqueuePolicy] = React.useState('DEFAULT');
   const [isSubmittingEnqueue, setIsSubmittingEnqueue] = React.useState(false);
 
-  const loadReviews = React.useCallback(async (signal?: AbortSignal) => {
-    try {
-      const data = await fetchIwanData<DomainKnowledgeRow[]>(
-        '/api/iwan/enrichment/reviews?limit=100',
-        signal,
-      );
-      if (signal?.aborted) return;
-      setRows(Array.isArray(data) ? data : []);
-      setLoadError(null);
-    } catch (err) {
-      if (signal?.aborted) return;
-      setLoadError(err instanceof Error ? err.message : 'Gagal memuat tinjauan domain');
-    } finally {
-      if (!signal?.aborted) setIsLoading(false);
-    }
-  }, []);
+  const [counts, setCounts] = React.useState<ReviewCounts>({
+    review: 0,
+    block: 0,
+    allow: 0,
+    total: 0,
+  });
+  const [filteredTotal, setFilteredTotal] = React.useState(0);
+  const [debouncedSearch, setDebouncedSearch] = React.useState('');
+
+  React.useEffect(() => {
+    const id = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
+    return () => clearTimeout(id);
+  }, [searchQuery]);
+
+  const loadReviews = React.useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const params = new URLSearchParams({
+          limit: String(pageSize),
+          offset: String((page - 1) * pageSize),
+        });
+        if (activeTab !== 'all') params.set('decision', activeTab);
+        if (riskFilter !== 'ALL') params.set('risk', riskFilter);
+        if (debouncedSearch) params.set('search', debouncedSearch);
+        const res = await fetch(`/api/iwan/enrichment/reviews?${params}`, {
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000),
+          cache: 'no-store',
+        });
+        const json = await res.json();
+        if (!res.ok || !json?.ok) throw new Error(json?.error || `IWAN HTTP ${res.status}`);
+        if (signal?.aborted) return;
+        setRows(Array.isArray(json.data) ? json.data : []);
+        setFilteredTotal(Number(json.total) || 0);
+        if (json.counts) setCounts(json.counts as ReviewCounts);
+        setLoadError(null);
+      } catch (err) {
+        if (signal?.aborted) return;
+        setLoadError(err instanceof Error ? err.message : 'Gagal memuat tinjauan domain');
+      } finally {
+        if (!signal?.aborted) setIsLoading(false);
+      }
+    },
+    [activeTab, riskFilter, debouncedSearch, page, pageSize],
+  );
 
   useIwanPolling(loadReviews, 0, 'Gagal memuat tinjauan domain');
 
@@ -174,13 +207,7 @@ export default function IwanDomainReviewPage() {
       if (!res.ok || !json?.ok) {
         throw new Error(json?.error || 'Gagal menyimpan keputusan');
       }
-      setRows((prev) =>
-        prev.map((item) =>
-          item.hostname === row.hostname && item.course_policy === row.course_policy
-            ? { ...item, decision, source: 'verified_kb', updated_at: new Date().toISOString() }
-            : item,
-        ),
-      );
+      void loadReviews();
       if (detailRow?.id === row.id) {
         setDetailRow(null);
         setReviewNote('');
@@ -230,39 +257,17 @@ export default function IwanDomainReviewPage() {
     }
   }
 
-  const reviewCount = React.useMemo(
-    () => rows.filter((r) => r.decision === 'review').length,
-    [rows],
-  );
-  const blockCount = React.useMemo(
-    () => rows.filter((r) => r.decision === 'block').length,
-    [rows],
-  );
-  const allowCount = React.useMemo(
-    () => rows.filter((r) => r.decision === 'allow').length,
-    [rows],
-  );
+  const reviewCount = counts.review;
+  const blockCount = counts.block;
+  const allowCount = counts.allow;
 
-  const filteredRows = React.useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return rows.filter((row) => {
-      if (activeTab !== 'all' && row.decision !== activeTab) return false;
-      if (riskFilter !== 'ALL' && row.risk_level !== riskFilter) return false;
-      if (!q) return true;
-      return (
-        row.hostname.toLowerCase().includes(q) ||
-        categoryLabel(row.category).toLowerCase().includes(q) ||
-        row.course_policy.toLowerCase().includes(q)
-      );
-    });
-  }, [rows, activeTab, riskFilter, searchQuery]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(filteredTotal / pageSize));
   const safePage = Math.min(page, totalPages);
-  const paginatedRows = React.useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return filteredRows.slice(start, start + pageSize);
-  }, [filteredRows, safePage, pageSize]);
+  const paginatedRows = rows;
+
+  React.useEffect(() => {
+    if (!isLoading && page > totalPages) setPage(totalPages);
+  }, [isLoading, page, totalPages]);
 
   return (
     <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
@@ -332,7 +337,7 @@ export default function IwanDomainReviewPage() {
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <TabsList>
             <TabsTrigger value="review">Tinjauan ({reviewCount})</TabsTrigger>
-            <TabsTrigger value="all">Semua ({rows.length})</TabsTrigger>
+            <TabsTrigger value="all">Semua ({counts.total})</TabsTrigger>
             <TabsTrigger value="block">Blokir ({blockCount})</TabsTrigger>
             <TabsTrigger value="allow">Aman ({allowCount})</TabsTrigger>
           </TabsList>
@@ -400,7 +405,7 @@ export default function IwanDomainReviewPage() {
                 ) : paginatedRows.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={5} className="h-24 text-center text-sm text-muted-foreground">
-                      Belum ada data domain.
+                      Tidak ada domain untuk filter ini.
                     </TableCell>
                   </TableRow>
                 ) : (
