@@ -652,7 +652,7 @@ export default function IwanDomainReviewPage() {
                     <TableHead className="w-[180px]">Kategori</TableHead>
                     <TableHead className="w-[120px]">Risiko</TableHead>
                     <TableHead className="w-[120px]">Status</TableHead>
-                    <TableHead className="w-[260px] text-right">Aksi</TableHead>
+                    <TableHead className="w-[175px] text-right">Aksi</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -718,11 +718,11 @@ export default function IwanDomainReviewPage() {
                             </Badge>
                           </TableCell>
                           <TableCell className="text-right">
-                            <div className="inline-flex items-center justify-end gap-1.5">
+                            <div className="flex justify-end gap-1">
                               {row.decision === 'review' && (
                                 <Button
                                   type="button"
-                                  variant="ghost"
+                                  variant="outline"
                                   size="icon-sm"
                                   aria-label={`Re-tinjau AI ${row.hostname}`}
                                   title="Re-tinjau dengan AI"
@@ -732,41 +732,48 @@ export default function IwanDomainReviewPage() {
                                       { hostname: row.hostname, coursePolicy: row.course_policy },
                                     ])
                                   }
+                                  className="border-muted-foreground/40 dark:border-muted-foreground/40"
                                 >
-                                  <Sparkles className="size-4" />
+                                  <Sparkles className="h-4 w-4" />
                                 </Button>
                               )}
                               <Button
                                 type="button"
-                                variant="ghost"
+                                variant="outline"
                                 size="icon-sm"
                                 aria-label={`Detail ${row.hostname}`}
+                                title="Detail domain"
                                 onClick={() => {
                                   setReviewNote('');
                                   setDetailRow(row);
                                 }}
+                                className="border-muted-foreground/40 dark:border-muted-foreground/40"
                               >
-                                <Eye className="size-4" />
+                                <Eye className="h-4 w-4" />
                               </Button>
                               <Button
                                 type="button"
                                 variant="outline"
-                                size="sm"
+                                size="icon-sm"
+                                aria-label={`Tandai aman ${row.hostname}`}
+                                title="Tandai Aman"
                                 disabled={isBusy || row.decision === 'allow'}
                                 onClick={() => void submitDecision(row, 'allow')}
+                                className="border-muted-foreground/40 dark:border-muted-foreground/40"
                               >
-                                <Check className="mr-1 size-3.5" />
-                                Aman
+                                <Check className="h-4 w-4" />
                               </Button>
                               <Button
                                 type="button"
-                                variant="destructive"
-                                size="sm"
+                                variant="outline"
+                                size="icon-sm"
+                                aria-label={`Blokir ${row.hostname}`}
+                                title="Blokir"
                                 disabled={isBusy || row.decision === 'block'}
                                 onClick={() => void submitDecision(row, 'block')}
+                                className="border-muted-foreground/40 text-destructive hover:bg-destructive/10 hover:text-destructive dark:border-muted-foreground/40 dark:hover:bg-destructive/20"
                               >
-                                <ShieldBan className="mr-1 size-3.5" />
-                                Blokir
+                                <ShieldBan className="h-4 w-4" />
                               </Button>
                             </div>
                           </TableCell>
