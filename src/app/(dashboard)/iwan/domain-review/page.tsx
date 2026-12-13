@@ -21,8 +21,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 import { StatCard } from '@/components/ui/StatCard';
+import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import {
   Table,
   TableBody,
@@ -380,118 +380,122 @@ export default function IwanDomainReviewPage() {
         </div>
 
         <TabsContent value={activeTab} className="mt-0 space-y-4">
-          <div className="rounded-md border">
-            <Table className={TABLE_EDGE_PADDING}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Hostname</TableHead>
-                  <TableHead>Kategori</TableHead>
-                  <TableHead>Risiko</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Aksi</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {isLoading && rows.length === 0 ? (
-                  Array.from({ length: 5 }).map((_, idx) => (
-                    <TableRow key={idx}>
-                      <TableCell><Skeleton className="h-4 w-40" /></TableCell>
-                      <TableCell><Skeleton className="h-4 w-24" /></TableCell>
-                      <TableCell><Skeleton className="h-5 w-16" /></TableCell>
-                      <TableCell><Skeleton className="h-5 w-20" /></TableCell>
-                      <TableCell className="text-right"><Skeleton className="ml-auto h-8 w-28" /></TableCell>
-                    </TableRow>
-                  ))
-                ) : paginatedRows.length === 0 ? (
+          {isLoading && rows.length === 0 ? (
+            <TableSkeleton
+              columnCount={4}
+              rowCount={Math.min(pageSize, 5)}
+              columnWidths={['', '180px', '120px', '120px']}
+              hasActions
+            />
+          ) : (
+            <div className="overflow-hidden rounded-md border">
+              <Table
+                aria-label="Tabel tinjauan domain"
+                className={`2xl:text-base ${TABLE_EDGE_PADDING}`}
+              >
+                <TableHeader className="bg-muted">
                   <TableRow>
-                    <TableCell colSpan={5} className="h-24 text-center text-sm text-muted-foreground">
-                      Tidak ada domain untuk filter ini.
-                    </TableCell>
+                    <TableHead>Hostname</TableHead>
+                    <TableHead className="w-[180px]">Kategori</TableHead>
+                    <TableHead className="w-[120px]">Risiko</TableHead>
+                    <TableHead className="w-[120px]">Status</TableHead>
+                    <TableHead className="w-[220px] text-right">Aksi</TableHead>
                   </TableRow>
-                ) : (
-                  paginatedRows.map((row) => {
-                    const rowKey = `${row.hostname}:${row.course_policy}`;
-                    const isBusy = busyKey === rowKey;
-                    return (
-                      <TableRow key={row.id}>
-                        <TableCell className="font-mono text-sm font-medium">
-                          {row.hostname}
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {categoryLabel(row.category)}
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={
-                              row.risk_level === 'high'
-                                ? 'destructive'
-                                : row.risk_level === 'medium'
-                                  ? 'secondary'
-                                  : 'outline'
-                            }
-                          >
-                            {RISK_LABELS[row.risk_level]}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={
-                              row.decision === 'block'
-                                ? 'destructive'
-                                : row.decision === 'allow'
-                                  ? 'outline'
-                                  : 'secondary'
-                            }
-                          >
-                            {DECISION_LABELS[row.decision]}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="inline-flex items-center justify-end gap-1.5">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Detail ${row.hostname}`}
-                              onClick={() => {
-                                setReviewNote('');
-                                setDetailRow(row);
-                              }}
+                </TableHeader>
+                <TableBody>
+                  {paginatedRows.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={5} className="h-24 text-center text-sm text-muted-foreground">
+                        Tidak ada domain untuk filter ini.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    paginatedRows.map((row) => {
+                      const rowKey = `${row.hostname}:${row.course_policy}`;
+                      const isBusy = busyKey === rowKey;
+                      return (
+                        <TableRow key={row.id}>
+                          <TableCell className="max-w-[320px] font-mono text-sm font-medium">
+                            <p className="truncate" title={row.hostname}>
+                              {row.hostname}
+                            </p>
+                          </TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {categoryLabel(row.category)}
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={
+                                row.risk_level === 'high'
+                                  ? 'destructive'
+                                  : row.risk_level === 'medium'
+                                    ? 'secondary'
+                                    : 'outline'
+                              }
                             >
-                              <Eye className="size-4" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={isBusy || row.decision === 'allow'}
-                              onClick={() => void submitDecision(row, 'allow')}
+                              {RISK_LABELS[row.risk_level]}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={
+                                row.decision === 'block'
+                                  ? 'destructive'
+                                  : row.decision === 'allow'
+                                    ? 'outline'
+                                    : 'secondary'
+                              }
                             >
-                              <Check className="mr-1 size-3.5" />
-                              Aman
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="destructive"
-                              size="sm"
-                              disabled={isBusy || row.decision === 'block'}
-                              onClick={() => void submitDecision(row, 'block')}
-                            >
-                              <ShieldBan className="mr-1 size-3.5" />
-                              Blokir
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </div>
+                              {DECISION_LABELS[row.decision]}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Detail ${row.hostname}`}
+                                onClick={() => {
+                                  setReviewNote('');
+                                  setDetailRow(row);
+                                }}
+                              >
+                                <Eye className="size-4" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={isBusy || row.decision === 'allow'}
+                                onClick={() => void submitDecision(row, 'allow')}
+                              >
+                                <Check className="mr-1 size-3.5" />
+                                Aman
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                disabled={isBusy || row.decision === 'block'}
+                                onClick={() => void submitDecision(row, 'block')}
+                              >
+                                <ShieldBan className="mr-1 size-3.5" />
+                                Blokir
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          )}
 
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-0">
+            <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
               <p className="text-sm font-medium whitespace-nowrap">Baris per halaman</p>
               <Select
                 value={`${pageSize}`}
@@ -500,7 +504,7 @@ export default function IwanDomainReviewPage() {
                   setPage(1);
                 }}
               >
-                <SelectTrigger size="sm" className="w-[70px]">
+                <SelectTrigger size="sm" className="w-full sm:w-[70px]" aria-label="Baris per halaman">
                   <SelectValue placeholder={pageSize} />
                 </SelectTrigger>
                 <SelectContent side="top">
@@ -515,19 +519,25 @@ export default function IwanDomainReviewPage() {
               </Select>
             </div>
 
-            <div className="flex items-center justify-between gap-3 sm:justify-end">
-              <span className="text-sm font-medium tabular-nums">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end sm:gap-0">
+              <div className="order-3 flex w-full items-center justify-center text-sm font-medium tabular-nums sm:order-none sm:w-auto sm:min-w-[120px]">
                 Halaman {safePage} dari {totalPages}
-              </span>
-              <div className="flex items-center gap-2">
+                {filteredTotal > 0 && (
+                  <span className="ml-1.5 font-normal text-muted-foreground">
+                    ({filteredTotal} domain)
+                  </span>
+                )}
+              </div>
+              <div className="order-2 flex justify-between gap-2 sm:order-none sm:ml-4 sm:justify-end sm:gap-2">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   disabled={safePage <= 1}
+                  className="flex-1 sm:flex-none"
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeft className="h-4 w-4 shrink-0" />
                   <span className="ml-1 hidden sm:inline">Sebelumnya</span>
                 </Button>
                 <Button
@@ -536,9 +546,10 @@ export default function IwanDomainReviewPage() {
                   size="sm"
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   disabled={safePage >= totalPages}
+                  className="flex-1 sm:flex-none"
                 >
                   <span className="hidden sm:inline">Berikutnya</span>
-                  <ChevronRight className="ml-1 h-4 w-4" />
+                  <ChevronRight className="h-4 w-4 shrink-0 sm:ml-1" />
                 </Button>
               </div>
             </div>

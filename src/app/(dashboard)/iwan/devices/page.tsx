@@ -7,8 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Skeleton } from '@/components/ui/skeleton';
 import { StatCard } from '@/components/ui/StatCard';
+import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import {
   Table,
   TableBody,
@@ -37,6 +37,7 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -340,127 +341,129 @@ export default function IwanDevicesPage() {
         </div>
 
         {/* Table */}
-        <div className="overflow-hidden rounded-md border">
-          <Table className={`2xl:text-base ${TABLE_EDGE_PADDING}`}>
-            <TableHeader className="bg-muted">
-              <TableRow>
-                <TableHead>No.</TableHead>
-                <TableHead>Label PC</TableHead>
-                <TableHead>Ruangan</TableHead>
-                <TableHead>MAC Address</TableHead>
-                <TableHead>IP LAN Terkini</TableHead>
-                <TableHead>Hostname Windows</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Detak Terakhir</TableHead>
-                <TableHead className="text-right">Aksi</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading && devices.length === 0 ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <TableRow key={i}>
-                    {Array.from({ length: 9 }).map((__, j) => (
-                      <TableCell key={j}>
-                        <Skeleton className="h-5 w-full" />
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))
-              ) : paginatedDevices.length === 0 ? (
+        {isLoading && devices.length === 0 ? (
+          <TableSkeleton
+            columnCount={8}
+            rowCount={Math.min(pageSize, 5)}
+            columnWidths={['64px', '140px', '140px', '170px', '150px', '150px', '120px', '140px']}
+            hasActions
+          />
+        ) : (
+          <div className="overflow-hidden rounded-md border">
+            <Table
+              aria-label="Tabel perangkat terdaftar"
+              className={`2xl:text-base ${TABLE_EDGE_PADDING}`}
+            >
+              <TableHeader className="bg-muted">
                 <TableRow>
-                  <TableCell colSpan={9} className="h-32 text-center text-muted-foreground">
-                    Tidak ada perangkat yang sesuai.
-                  </TableCell>
+                  <TableHead>No.</TableHead>
+                  <TableHead>Label PC</TableHead>
+                  <TableHead>Ruangan</TableHead>
+                  <TableHead>MAC Address</TableHead>
+                  <TableHead>IP LAN Terkini</TableHead>
+                  <TableHead>Hostname Windows</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Detak Terakhir</TableHead>
+                  <TableHead className="text-right">Aksi</TableHead>
                 </TableRow>
-              ) : (
-                paginatedDevices.map((dev) => {
-                  const isOnline = dev.computedStatus !== 'offline';
-                  const isStreaming = dev.computedStatus === 'streaming';
-                  return (
-                    <TableRow key={dev.id}>
-                      <TableCell className="font-medium tabular-nums">#{dev.seatNumber}</TableCell>
-                      <TableCell className="font-medium">{dev.label}</TableCell>
-                      <TableCell>
-                        {dev.roomName}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className="gap-1.5 px-1.5 font-mono">
-                          {dev.macAddress}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => handleCopy(dev.macAddress)}
-                            className="h-4 w-4 p-0 text-muted-foreground hover:text-foreground"
-                            aria-label={`Salin MAC ${dev.macAddress}`}
-                          >
-                            {copiedMac === dev.macAddress
-                              ? <Check className="h-3.5 w-3.5 text-emerald-500" />
-                              : <Copy className="h-3.5 w-3.5" />}
-                          </Button>
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs tabular-nums">{dev.localIp}:{dev.port}</TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {dev.hostnameRaw || '-'}
-                      </TableCell>
-                      <TableCell>
-                        {isStreaming ? (
-                          <Badge variant="outline" className="gap-1.5 px-1.5 text-muted-foreground">
-                            <span className="h-1.5 w-1.5 rounded-full bg-blue-500 motion-safe:animate-pulse" />Streaming
+              </TableHeader>
+              <TableBody>
+                {paginatedDevices.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={9} className="h-32 text-center text-muted-foreground">
+                      Tidak ada perangkat yang sesuai.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  paginatedDevices.map((dev) => {
+                    const isOnline = dev.computedStatus !== 'offline';
+                    const isStreaming = dev.computedStatus === 'streaming';
+                    return (
+                      <TableRow key={dev.id}>
+                        <TableCell className="font-medium tabular-nums">#{dev.seatNumber}</TableCell>
+                        <TableCell className="font-medium">{dev.label}</TableCell>
+                        <TableCell>
+                          {dev.roomName}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className="gap-1.5 px-1.5 font-mono">
+                            {dev.macAddress}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handleCopy(dev.macAddress)}
+                              className="h-4 w-4 p-0 text-muted-foreground hover:text-foreground"
+                              aria-label={`Salin MAC ${dev.macAddress}`}
+                            >
+                              {copiedMac === dev.macAddress
+                                ? <Check className="h-3.5 w-3.5 text-emerald-500" />
+                                : <Copy className="h-3.5 w-3.5" />}
+                            </Button>
                           </Badge>
-                        ) : isOnline ? (
-                          <Badge variant="outline" className="gap-1.5 px-1.5 text-muted-foreground">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Online
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" className="gap-1.5 px-1.5 text-muted-foreground">
-                            <span className="h-1.5 w-1.5 rounded-full bg-zinc-400" />Offline
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground tabular-nums">
-                        {formatRelativeTime(dev.lastSeen)}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-1">
-                          <Button
-                            variant="outline"
-                            size="icon-sm"
-                            className="border-muted-foreground/40 dark:border-muted-foreground/40"
-                            aria-label={`Edit ${dev.label}`}
-                            onClick={() => {
-                              setEditingDevice(dev);
-                              setEditLabel(dev.label);
-                              setEditSeatNumber(dev.seatNumber);
-                              setEditRoomId(dev.roomId);
-                            }}
-                          >
-                            <Edit2 className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="icon-sm"
-                            aria-label={`Hapus ${dev.label}`}
-                            onClick={() => setDeletingDevice(dev)}
-                            className="border-muted-foreground/40 text-destructive hover:bg-destructive/10 hover:text-destructive dark:border-muted-foreground/40 dark:hover:bg-destructive/20"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </div>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs tabular-nums">{dev.localIp}:{dev.port}</TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground">
+                          {dev.hostnameRaw || '-'}
+                        </TableCell>
+                        <TableCell>
+                          {isStreaming ? (
+                            <Badge variant="outline" className="gap-1.5 px-1.5 text-muted-foreground">
+                              <span className="h-1.5 w-1.5 rounded-full bg-blue-500 motion-safe:animate-pulse" />Streaming
+                            </Badge>
+                          ) : isOnline ? (
+                            <Badge variant="outline" className="gap-1.5 px-1.5 text-muted-foreground">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Online
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="gap-1.5 px-1.5 text-muted-foreground">
+                              <span className="h-1.5 w-1.5 rounded-full bg-zinc-400" />Offline
+                            </Badge>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground tabular-nums">
+                          {formatRelativeTime(dev.lastSeen)}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              variant="outline"
+                              size="icon-sm"
+                              className="border-muted-foreground/40 dark:border-muted-foreground/40"
+                              aria-label={`Edit ${dev.label}`}
+                              onClick={() => {
+                                setEditingDevice(dev);
+                                setEditLabel(dev.label);
+                                setEditSeatNumber(dev.seatNumber);
+                                setEditRoomId(dev.roomId);
+                              }}
+                            >
+                              <Edit2 className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="icon-sm"
+                              aria-label={`Hapus ${dev.label}`}
+                              onClick={() => setDeletingDevice(dev)}
+                              className="border-muted-foreground/40 text-destructive hover:bg-destructive/10 hover:text-destructive dark:border-muted-foreground/40 dark:hover:bg-destructive/20"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        )}
 
         {/* Pagination */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <span>Baris per halaman</span>
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-0">
+          <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
+            <p className="text-sm font-medium whitespace-nowrap">Baris per halaman</p>
             <Select
               value={String(pageSize)}
               onValueChange={(value) => {
@@ -468,40 +471,53 @@ export default function IwanDevicesPage() {
                 setCurrentPage(1);
               }}
             >
-              <SelectTrigger size="sm" className="w-[70px]"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {[10, 20, 30, 50].map((size) => (
-                  <SelectItem key={size} value={String(size)}>{size}</SelectItem>
-                ))}
+              <SelectTrigger size="sm" className="w-full sm:w-[70px]" aria-label="Baris per halaman">
+                <SelectValue placeholder={pageSize} />
+              </SelectTrigger>
+              <SelectContent side="top">
+                <SelectGroup>
+                  {[10, 20, 30, 50].map((size) => (
+                    <SelectItem key={size} value={String(size)}>{size}</SelectItem>
+                  ))}
+                </SelectGroup>
               </SelectContent>
             </Select>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="text-sm text-muted-foreground">
-              Menampilkan {devices.length} dari {totalCount} perangkat
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end sm:gap-0">
+            <div className="order-3 flex w-full items-center justify-center text-sm font-medium tabular-nums sm:order-none sm:w-auto sm:min-w-[120px]">
+              Halaman {Math.min(currentPage, totalPages)} dari {totalPages}
+              {totalCount > 0 && (
+                <span className="ml-1.5 font-normal text-muted-foreground">
+                  ({totalCount} perangkat)
+                </span>
+              )}
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="order-2 flex justify-between gap-2 sm:order-none sm:ml-4 sm:justify-end sm:gap-2">
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-                disabled={currentPage === 1}
+                disabled={Math.min(currentPage, totalPages) <= 1}
+                className="flex-1 sm:flex-none"
               >
-                <ChevronLeft className="h-4 w-4" />
-                Sebelumnya
+                <ChevronLeft className="h-4 w-4 shrink-0" />
+                <span className="ml-1 hidden sm:inline">Sebelumnya</span>
               </Button>
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
-                disabled={currentPage === totalPages}
+                disabled={Math.min(currentPage, totalPages) >= totalPages}
+                className="flex-1 sm:flex-none"
               >
-                Selanjutnya
-                <ChevronRight className="h-4 w-4" />
+                <span className="hidden sm:inline">Berikutnya</span>
+                <ChevronRight className="h-4 w-4 shrink-0 sm:ml-1" />
               </Button>
             </div>
           </div>
-          <span className="text-sm font-medium tabular-nums">Halaman {currentPage} dari {totalPages}</span>
         </div>
       </div>
 

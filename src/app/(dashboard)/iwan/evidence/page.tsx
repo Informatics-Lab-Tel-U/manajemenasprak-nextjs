@@ -23,6 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TableSkeleton } from '@/components/ui/TableSkeleton';
 import {
   Dialog,
   DialogContent,
@@ -50,10 +51,12 @@ import {
 } from '@/components/ui/select';
 import { toast } from 'sonner';
 import {
+  Bookmark,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
   Eye,
+  ImageOff,
   Search,
   Settings2,
   Trash2,
@@ -73,6 +76,7 @@ function IwanEvidenceContent() {
 
   const [rooms, setRooms] = React.useState<RoomOption[]>([]);
   const [selectedRoomFilter, setSelectedRoomFilter] = React.useState<string>(initialRoomParam);
+  const [markedOnly, setMarkedOnly] = React.useState<boolean>(false);
   const [searchQuery, setSearchQuery] = React.useState<string>('');
   const [currentPage, setCurrentPage] = React.useState<number>(1);
   const [pageSize, setPageSize] = React.useState<number>(10);
@@ -93,17 +97,20 @@ function IwanEvidenceContent() {
     page: currentPage,
     pageSize,
     searchQuery: debouncedSearchQuery,
+    markedOnly,
     enabled: realtimeEnabled,
   });
 
   const [selectedEvidence, setSelectedEvidence] = React.useState<EvidenceLogItem | null>(null);
   const [deletingEvidence, setDeletingEvidence] = React.useState<EvidenceLogItem | null>(null);
   const [isDeleting, setIsDeleting] = React.useState(false);
+  const [markingIds, setMarkingIds] = React.useState<Set<string>>(() => new Set());
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set());
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = React.useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = React.useState(false);
   const [isRoomDeleteOpen, setIsRoomDeleteOpen] = React.useState(false);
   const [isRoomDeleting, setIsRoomDeleting] = React.useState(false);
+  const [failedThumbnails, setFailedThumbnails] = React.useState<Set<string>>(() => new Set());
 
   const [blocklistCount, setBlocklistCount] = React.useState<number>(
     DEFAULT_FORBIDDEN_PATTERNS.length,
@@ -178,6 +185,47 @@ function IwanEvidenceContent() {
       return next;
     });
   };
+
+  async function handleToggleMark(item: EvidenceLogItem) {
+    const nextMarked = !item.isMarked;
+    setMarkingIds((prev) => new Set(prev).add(item.id));
+    setLogs((prev) =>
+      prev.map((row) => (row.id === item.id ? { ...row, isMarked: nextMarked } : row)),
+    );
+    setSelectedEvidence((prev) =>
+      prev?.id === item.id ? { ...prev, isMarked: nextMarked } : prev,
+    );
+
+    try {
+      const res = await fetch(`/api/iwan/evidence/${item.id}/mark`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isMarked: nextMarked }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal memperbarui tanda bukti');
+      }
+      if (markedOnly && !nextMarked) {
+        setLogs((prev) => prev.filter((row) => row.id !== item.id));
+      }
+      toast.success(nextMarked ? 'Bukti ditandai' : 'Tanda bukti dihapus');
+    } catch (err) {
+      setLogs((prev) =>
+        prev.map((row) => (row.id === item.id ? { ...row, isMarked: item.isMarked } : row)),
+      );
+      setSelectedEvidence((prev) =>
+        prev?.id === item.id ? { ...prev, isMarked: item.isMarked } : prev,
+      );
+      toast.error(err instanceof Error ? err.message : 'Gagal memperbarui tanda bukti');
+    } finally {
+      setMarkingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
+    }
+  }
 
   async function handleConfirmBulkDelete() {
     const idsToDelete = logs.filter((l) => selectedIds.has(l.id)).map((l) => l.id);
@@ -286,21 +334,6 @@ function IwanEvidenceContent() {
     return `${Math.floor(diffHours / 24)} hari lalu`;
   }
 
-  const filteredLogs = logs.filter((item) => {
-    if (selectedRoomFilter !== 'ALL' && item.roomId !== selectedRoomFilter) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      return (
-        item.deviceLabel.toLowerCase().includes(q) ||
-        item.roomName.toLowerCase().includes(q) ||
-        item.windowTitle.toLowerCase().includes(q) ||
-        String(item.seatNumber).includes(q)
-      );
-    }
-    return true;
-  });
-
-  const clientTotalPages = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedLogs = logs;
 
@@ -369,7 +402,6 @@ function IwanEvidenceContent() {
             value={searchQuery}
             onChange={(e) => {
               setSearchQuery(e.target.value);
-              setCurrentPage(1);
             }}
             className="pl-8"
             aria-label="Cari log kecurangan"
@@ -377,6 +409,21 @@ function IwanEvidenceContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          <Button
+            type="button"
+            variant={markedOnly ? 'default' : 'outline'}
+            size="sm"
+            aria-pressed={markedOnly}
+            onClick={() => {
+              setMarkedOnly((prev) => !prev);
+              setSelectedIds(new Set());
+              setCurrentPage(1);
+            }}
+          >
+            <Bookmark className={markedOnly ? 'mr-1.5 h-4 w-4 fill-current' : 'mr-1.5 h-4 w-4'} />
+            Ditandai
+          </Button>
+
           <Select
             value={selectedRoomFilter}
             onValueChange={(value) => {
@@ -434,14 +481,14 @@ function IwanEvidenceContent() {
             {activeSelectedCount} item dipilih
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            {totalCount > paginatedLogs.length && activeSelectedCount < totalCount && (
+            {!allPageSelected && paginatedLogs.length > 0 && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setSelectedIds(new Set(logs.map((l) => l.id)))}
+                onClick={() => toggleSelectPage(true)}
               >
-                Pilih semua ({paginatedLogs.length})
+                Pilih halaman ini ({paginatedLogs.length})
               </Button>
             )}
             <Button
@@ -468,47 +515,49 @@ function IwanEvidenceContent() {
       )}
 
       {/* Table */}
-      <div className="overflow-x-auto rounded-md border">
-        <Table className={`2xl:text-base ${TABLE_EDGE_PADDING}`}>
-          <TableHeader className="bg-muted">
-            <TableRow>
-              <TableHead className="w-10">
-                <Checkbox
-                  checked={allPageSelected ? true : somePageSelected ? 'indeterminate' : false}
-                  onCheckedChange={(checked) => toggleSelectPage(checked === true)}
-                  aria-label="Pilih semua baris di halaman ini"
-                  disabled={paginatedLogs.length === 0}
-                />
-              </TableHead>
-              <TableHead className="w-[180px]">
-                Waktu Deteksi
-              </TableHead>
-              <TableHead className="w-[140px]">
-                Ruangan
-              </TableHead>
-              <TableHead className="w-[150px]">PC</TableHead>
-              <TableHead>Judul Jendela Terdeteksi</TableHead>
-              <TableHead className="w-[140px]">Bukti Layar</TableHead>
-              <TableHead className="w-[140px] text-right">Aksi</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading ? (
+      {isLoading ? (
+        <TableSkeleton
+          columnCount={6}
+          rowCount={Math.min(pageSize, 10)}
+          columnWidths={['40px', '180px', '140px', '150px', '', '140px']}
+          hasActions
+        />
+      ) : (
+        <div className="overflow-hidden rounded-md border">
+          <Table className={`2xl:text-base ${TABLE_EDGE_PADDING}`}>
+            <TableHeader className="bg-muted">
               <TableRow>
-                <TableCell colSpan={7} className="h-36 text-center text-muted-foreground">
-                  Memuat daftar log kecurangan...
-                </TableCell>
+                <TableHead className="w-10">
+                  <Checkbox
+                    checked={allPageSelected ? true : somePageSelected ? 'indeterminate' : false}
+                    onCheckedChange={(checked) => toggleSelectPage(checked === true)}
+                    aria-label="Pilih semua baris di halaman ini"
+                    disabled={paginatedLogs.length === 0}
+                  />
+                </TableHead>
+                <TableHead className="w-[180px]">
+                  Waktu Deteksi
+                </TableHead>
+                <TableHead className="w-[140px]">
+                  Ruangan
+                </TableHead>
+                <TableHead className="w-[150px]">PC</TableHead>
+                <TableHead>Judul Jendela Terdeteksi</TableHead>
+                <TableHead className="w-[140px]">Bukti Layar</TableHead>
+                <TableHead className="w-[175px] text-right">Aksi</TableHead>
               </TableRow>
-            ) : paginatedLogs.length === 0 ? (
+            </TableHeader>
+            <TableBody>
+              {paginatedLogs.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} className="h-40 text-center">
-                  {searchQuery.trim() || selectedRoomFilter !== 'ALL' ? (
+                  {searchQuery.trim() || selectedRoomFilter !== 'ALL' || markedOnly ? (
                     <div className="mx-auto flex max-w-md flex-col items-center gap-2 py-4">
                       <p className="text-sm font-medium">
                         Tidak ada log kecurangan yang sesuai dengan filter saat ini.
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Ubah kata kunci pencarian atau tampilkan seluruh ruangan laboratorium.
+                        Ubah kata kunci pencarian, status tanda, atau tampilkan seluruh ruangan laboratorium.
                       </p>
                       <Button
                         type="button"
@@ -518,6 +567,7 @@ function IwanEvidenceContent() {
                         onClick={() => {
                           setSearchQuery('');
                           setSelectedRoomFilter('ALL');
+                          setMarkedOnly(false);
                           setCurrentPage(1);
                         }}
                       >
@@ -542,7 +592,10 @@ function IwanEvidenceContent() {
               </TableRow>
             ) : (
               paginatedLogs.map((item) => (
-                <TableRow key={item.id}>
+                <TableRow
+                  key={item.id}
+                  data-state={selectedIds.has(item.id) ? 'selected' : undefined}
+                >
                   <TableCell>
                     <Checkbox
                       checked={selectedIds.has(item.id)}
@@ -579,16 +632,28 @@ function IwanEvidenceContent() {
                     <button
                       type="button"
                       onClick={() => setSelectedEvidence(item)}
-                      className="group relative block h-12 w-20 overflow-hidden rounded border bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="group relative flex h-12 w-20 items-center justify-center overflow-hidden rounded border bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                       aria-label={`Perbesar bukti layar ${item.deviceLabel} kursi ${item.seatNumber}`}
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={item.screenshotUrl}
-                        alt={`Thumbnail bukti ${item.deviceLabel}`}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition-opacity group-hover:opacity-80"
-                      />
+                      {failedThumbnails.has(item.id) || !item.screenshotUrl ? (
+                        <ImageOff className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                      ) : (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={item.screenshotUrl}
+                          alt={`Thumbnail bukti ${item.deviceLabel}`}
+                          loading="lazy"
+                          onError={() =>
+                            setFailedThumbnails((prev) => {
+                              if (prev.has(item.id)) return prev;
+                              const next = new Set(prev);
+                              next.add(item.id);
+                              return next;
+                            })
+                          }
+                          className="h-full w-full object-cover transition-opacity group-hover:opacity-80"
+                        />
+                      )}
                     </button>
                   </TableCell>
                   <TableCell className="text-right">
@@ -596,11 +661,32 @@ function IwanEvidenceContent() {
                       <Button
                         type="button"
                         variant="outline"
-                        size="sm"
+                        size="icon-sm"
+                        aria-label={
+                          item.isMarked
+                            ? `Hapus tanda bukti ${item.deviceLabel}`
+                            : `Tandai bukti ${item.deviceLabel}`
+                        }
+                        aria-pressed={item.isMarked}
+                        disabled={markingIds.has(item.id)}
+                        onClick={() => void handleToggleMark(item)}
+                        className={
+                          item.isMarked
+                            ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 hover:bg-amber-500/25 dark:text-amber-400'
+                            : 'border-muted-foreground/40 text-muted-foreground hover:text-foreground dark:border-muted-foreground/40'
+                        }
+                      >
+                        <Bookmark className={item.isMarked ? 'h-4 w-4 fill-current' : 'h-4 w-4'} />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-sm"
+                        aria-label={`Lihat bukti ${item.deviceLabel}`}
                         onClick={() => setSelectedEvidence(item)}
+                        className="border-muted-foreground/40 dark:border-muted-foreground/40"
                       >
                         <Eye className="h-4 w-4" />
-                        Bukti
                       </Button>
                       <Button
                         type="button"
@@ -617,9 +703,10 @@ function IwanEvidenceContent() {
                 </TableRow>
               ))
             )}
-          </TableBody>
-        </Table>
-      </div>
+            </TableBody>
+          </Table>
+        </div>
+      )}
 
       {/* Pagination Controls */}
       <div className="mt-4 flex flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-0">
@@ -632,7 +719,7 @@ function IwanEvidenceContent() {
               setCurrentPage(1);
             }}
           >
-            <SelectTrigger size="sm" className="w-full sm:w-[70px]">
+            <SelectTrigger size="sm" className="w-full sm:w-[70px]" aria-label="Baris per halaman">
               <SelectValue placeholder={pageSize} />
             </SelectTrigger>
             <SelectContent side="top">
@@ -650,6 +737,11 @@ function IwanEvidenceContent() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end sm:gap-0">
           <div className="order-3 flex w-full items-center justify-center text-sm font-medium tabular-nums sm:order-none sm:w-auto sm:min-w-[120px]">
             Halaman {safeCurrentPage} dari {totalPages}
+            {totalCount > 0 && (
+              <span className="ml-1.5 font-normal text-muted-foreground">
+                ({totalCount} log)
+              </span>
+            )}
           </div>
           <div className="order-2 flex justify-between gap-2 sm:order-none sm:ml-4 sm:justify-end sm:gap-2">
             <Button
@@ -685,7 +777,7 @@ function IwanEvidenceContent() {
           if (!open) setSelectedEvidence(null);
         }}
       >
-        <DialogContent className="max-w-4xl">
+        <DialogContent className="w-[95vw] max-w-[95vw] sm:max-w-[95vw] max-h-[95vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               Bukti Kecurangan · {selectedEvidence?.roomName} · PC{' '}
@@ -708,10 +800,24 @@ function IwanEvidenceContent() {
                 <img
                   src={selectedEvidence.screenshotUrl}
                   alt={`Bukti layar penuh ${selectedEvidence.deviceLabel}`}
-                  className="max-h-[70vh] w-full object-contain"
+                  className="max-h-[78vh] w-full object-contain"
                 />
               </div>
               <DialogFooter className="flex-wrap justify-between gap-2 sm:justify-end">
+                <Button
+                  type="button"
+                  variant={selectedEvidence.isMarked ? 'default' : 'outline'}
+                  size="sm"
+                  disabled={markingIds.has(selectedEvidence.id)}
+                  onClick={() => void handleToggleMark(selectedEvidence)}
+                >
+                  <Bookmark
+                    className={
+                      selectedEvidence.isMarked ? 'h-4 w-4 fill-current' : 'h-4 w-4'
+                    }
+                  />
+                  {selectedEvidence.isMarked ? 'Ditandai' : 'Tandai'}
+                </Button>
                 <Button asChild variant="outline" size="sm">
                   <a
                     href={selectedEvidence.screenshotUrl}
@@ -765,7 +871,7 @@ function IwanEvidenceContent() {
             <AlertDialogAction
               disabled={isDeleting}
               onClick={handleConfirmDelete}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="destructive"
             >
               {isDeleting ? 'Menghapus...' : 'Hapus Permanen'}
             </AlertDialogAction>

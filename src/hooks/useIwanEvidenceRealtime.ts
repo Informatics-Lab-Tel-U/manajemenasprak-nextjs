@@ -14,6 +14,7 @@ export interface EvidenceLogItem {
   windowTitle: string;
   screenshotUrl: string;
   screenshotStoragePath: string;
+  isMarked: boolean;
   detectedAt: string;
 }
 
@@ -28,6 +29,7 @@ export function mapEvidenceRow(row: Record<string, unknown>): EvidenceLogItem {
     windowTitle: String(row.window_title ?? row.windowTitle ?? ''),
     screenshotUrl: String(row.screenshot_url ?? row.screenshotUrl ?? ''),
     screenshotStoragePath: String(row.screenshot_storage_path ?? row.screenshotStoragePath ?? ''),
+    isMarked: Boolean(row.is_marked ?? row.isMarked ?? false),
     detectedAt: String(row.detected_at ?? row.detectedAt ?? ''),
   };
 }
@@ -38,6 +40,7 @@ interface UseIwanEvidenceRealtimeOptions {
   pageSize?: number;
   limit?: number;
   searchQuery?: string;
+  markedOnly?: boolean;
   enabled?: boolean;
   autoFetch?: boolean;
 }
@@ -55,6 +58,7 @@ async function fetchEvidenceRows(
   page: number,
   pageSize: number,
   searchQuery: string,
+  markedOnly: boolean,
   signal?: AbortSignal,
 ): Promise<EvidencePageResult> {
   const supabase = createClient();
@@ -67,6 +71,10 @@ async function fetchEvidenceRows(
 
   if (roomId !== 'ALL') {
     query = query.eq('room_id', roomId);
+  }
+
+  if (markedOnly) {
+    query = query.eq('is_marked', true);
   }
 
   const cleanSearch = searchQuery.trim().slice(0, 100).replace(/[%,]/g, '');
@@ -100,6 +108,7 @@ async function fetchEvidenceRows(
     pageSize: String(pageSize),
   });
   if (roomId !== 'ALL') params.set('roomId', roomId);
+  if (markedOnly) params.set('markedOnly', 'true');
   if (cleanSearch) params.set('search', cleanSearch);
 
   const result = await fetchIwanData<EvidencePageResult>(
@@ -115,6 +124,7 @@ export function useIwanEvidenceRealtime({
   pageSize,
   limit = 50,
   searchQuery = '',
+  markedOnly = false,
   enabled = true,
   autoFetch = false,
 }: UseIwanEvidenceRealtimeOptions = {}) {
@@ -146,6 +156,7 @@ export function useIwanEvidenceRealtime({
           page,
           resolvedPageSize,
           searchQuery,
+          markedOnly,
           requestSignal,
         );
         if (!requestSignal.aborted) {
@@ -168,13 +179,13 @@ export function useIwanEvidenceRealtime({
         if (!requestSignal.aborted) setIsLoading(false);
       }
     },
-    [roomId, page, resolvedPageSize, searchQuery],
+    [roomId, page, resolvedPageSize, searchQuery, markedOnly],
   );
 
   React.useEffect(() => {
     if (!autoFetch) return;
     const controller = new AbortController();
-    fetchEvidenceRows(roomId, page, resolvedPageSize, searchQuery, controller.signal)
+    fetchEvidenceRows(roomId, page, resolvedPageSize, searchQuery, markedOnly, controller.signal)
       .then(({ items, totalCount: nextCount, totalPages: nextPages }) => {
         if (controller.signal.aborted) return;
         knownIdsRef.current = new Set(items.map((item) => item.id));
@@ -193,7 +204,7 @@ export function useIwanEvidenceRealtime({
         setIsLoading(false);
       });
     return () => controller.abort();
-  }, [autoFetch, roomId, page, resolvedPageSize, searchQuery]);
+  }, [autoFetch, roomId, page, resolvedPageSize, searchQuery, markedOnly]);
 
   // Supabase Realtime subscription (0 CF Workers requests)
   React.useEffect(() => {

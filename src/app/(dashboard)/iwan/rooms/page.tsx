@@ -657,7 +657,7 @@ export default function IwanRoomsPage() {
                       </span>
                       <span className="flex items-center gap-1.5">
                         <span className="size-2 rounded-full bg-destructive" />
-                        Insiden GPT
+                        Kecurangan
                       </span>
                       <span className="flex items-center gap-1.5">
                         <span className="size-2 rounded-full bg-zinc-400" />
@@ -781,7 +781,7 @@ export default function IwanRoomsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Preview Bukti Screenshot Insiden GPT */}
+      {/* Dialog Preview Bukti Screenshot Kecurangan */}
       <Dialog
         open={Boolean(selectedEvidence)}
         onOpenChange={(open) => {
