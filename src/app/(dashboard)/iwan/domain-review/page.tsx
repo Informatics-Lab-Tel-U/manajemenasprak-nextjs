@@ -73,6 +73,12 @@ interface ReviewCounts {
   allow: number;
   total: number;
 }
+interface PipelineStatus {
+  processingCount: number;
+  pendingCount: number;
+  failedCount: number;
+  activeHosts: Array<{ hostname: string; leasedAt: string | null }>;
+}
 type RiskFilter = 'ALL' | 'high' | 'medium' | 'low';
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -113,6 +119,63 @@ function categoryLabel(category: string): string {
   return CATEGORY_LABELS[category] ?? category;
 }
 
+const GRID_NEIGHBORS: Record<number, number[]> = {
+  0: [1, 3],
+  1: [0, 2, 4],
+  2: [1, 5],
+  3: [0, 4, 6],
+  4: [1, 3, 5, 7],
+  5: [2, 4, 8],
+  6: [3, 7],
+  7: [4, 6, 8],
+  8: [5, 7],
+};
+
+function AiPixelGrid({ active, pending }: { active: boolean; pending: boolean }) {
+  const [snake, setSnake] = React.useState<[number, number, number]>([4, 3, 0]);
+
+  React.useEffect(() => {
+    if (!active) return;
+    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+    const id = setInterval(() => {
+      setSnake(([head, body1, body2]) => {
+        const neighbors = GRID_NEIGHBORS[head];
+        const free = neighbors.filter((n) => n !== body1 && n !== body2);
+        const pool = free.length > 0 ? free : neighbors.filter((n) => n !== body1);
+        const nextHead = pool[Math.floor(Math.random() * pool.length)];
+        return [nextHead, head, body1];
+      });
+    }, 130);
+    return () => clearInterval(id);
+  }, [active]);
+
+  const [head, body1, body2] = snake;
+
+  return (
+    <div className="grid grid-cols-[4px_4px_4px] grid-rows-[4px_4px_4px] gap-[2px]">
+      {Array.from({ length: 9 }).map((_, idx) => {
+        let colorClass = 'bg-muted-foreground/30';
+        if (active) {
+          if (idx === head) colorClass = 'bg-emerald-500';
+          else if (idx === body1) colorClass = 'bg-emerald-500/65';
+          else if (idx === body2) colorClass = 'bg-emerald-500/30';
+          else colorClass = 'bg-muted-foreground/20';
+        } else if (pending) {
+          colorClass = idx === 4 ? 'bg-amber-500' : 'bg-muted-foreground/25';
+        }
+        return (
+          <span
+            key={idx}
+            className={`block h-1 w-1 transition-colors duration-100 ${colorClass}`}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 export default function IwanDomainReviewPage() {
   const [rows, setRows] = React.useState<DomainKnowledgeRow[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -138,6 +201,12 @@ export default function IwanDomainReviewPage() {
     block: 0,
     allow: 0,
     total: 0,
+  });
+  const [pipelineStatus, setPipelineStatus] = React.useState<PipelineStatus>({
+    processingCount: 0,
+    pendingCount: 0,
+    failedCount: 0,
+    activeHosts: [],
   });
   const [filteredTotal, setFilteredTotal] = React.useState(0);
   const [debouncedSearch, setDebouncedSearch] = React.useState('');
@@ -167,6 +236,7 @@ export default function IwanDomainReviewPage() {
         setRows(Array.isArray(json.data) ? json.data : []);
         setFilteredTotal(Number(json.total) || 0);
         if (json.counts) setCounts(json.counts as ReviewCounts);
+        if (json.pipelineStatus) setPipelineStatus(json.pipelineStatus as PipelineStatus);
         setLoadError(null);
       } catch (err) {
         if (signal?.aborted) return;
@@ -179,6 +249,16 @@ export default function IwanDomainReviewPage() {
   );
 
   useIwanPolling(loadReviews, 0, 'Gagal memuat tinjauan domain');
+
+  const isAiBusy = pipelineStatus.processingCount > 0 || pipelineStatus.pendingCount > 0;
+
+  React.useEffect(() => {
+    if (!isAiBusy) return;
+    const id = setInterval(() => {
+      void loadReviews();
+    }, 4000);
+    return () => clearInterval(id);
+  }, [isAiBusy, loadReviews]);
 
   const handleRefresh = React.useCallback(() => {
     setIsLoading(true);
@@ -287,7 +367,7 @@ export default function IwanDomainReviewPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           title="Perlu Tinjauan"
           value={reviewCount}
@@ -309,6 +389,43 @@ export default function IwanDomainReviewPage() {
           value={allowCount}
           headlineIcon={ShieldCheck}
           description="Terverifikasi aman"
+          loading={isLoading && rows.length === 0}
+          error={Boolean(loadError) && rows.length === 0}
+        />
+
+        <StatCard
+          title="Validasi AI"
+          value={
+            pipelineStatus.processingCount > 0
+              ? pipelineStatus.processingCount
+              : pipelineStatus.pendingCount
+          }
+          headlineSlot={
+            <AiPixelGrid
+              active={pipelineStatus.processingCount > 0}
+              pending={pipelineStatus.pendingCount > 0}
+            />
+          }
+          badge={
+            pipelineStatus.processingCount > 0
+              ? { label: 'Memproses' }
+              : pipelineStatus.pendingCount > 0
+                ? { label: 'Antrean', tone: 'warning' }
+                : undefined
+          }
+          description={
+            pipelineStatus.processingCount > 0 ? (
+              <span className="inline-block bg-gradient-to-r from-muted-foreground via-foreground to-muted-foreground bg-[length:200%_100%] bg-clip-text text-transparent motion-safe:animate-[text-shimmer_2.2s_linear_infinite]">
+                Memvalidasi {pipelineStatus.processingCount} DNS
+              </span>
+            ) : pipelineStatus.pendingCount > 0 ? (
+              `${pipelineStatus.pendingCount} domain menunggu worker`
+            ) : pipelineStatus.failedCount > 0 ? (
+              `Idle · ${pipelineStatus.failedCount} gagal`
+            ) : (
+              'Idle · tidak ada antrean'
+            )
+          }
           loading={isLoading && rows.length === 0}
           error={Boolean(loadError) && rows.length === 0}
         />

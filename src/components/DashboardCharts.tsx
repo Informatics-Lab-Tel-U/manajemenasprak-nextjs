@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Cell, Pie, PieChart } from 'recharts';
+import { Cell, Label, Pie, PieChart } from 'recharts';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
 import { Search, X, GripVertical } from 'lucide-react';
@@ -82,7 +82,6 @@ const MONO_CHART_SHADES = [
   'var(--chart-1)',
   'var(--chart-3)',
   'var(--chart-4)',
-  'var(--chart-5)',
 ];
 
 // 1 kode = 1 kotak penuh. 2 kode = sejajar. 3-4 kode = 2 kolom. 5-6 kode = 3 kolom.
@@ -885,7 +884,7 @@ export default function DashboardCharts({
               </div>
 
               {/* Legend */}
-              <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-muted-foreground border-t border-border pt-3">
+              <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
                 <div className="flex items-center gap-1.5">
                   <div
                     className="w-4 h-4 bg-muted rounded-[2px]"
@@ -902,13 +901,13 @@ export default function DashboardCharts({
                 </div>
                 <div className="flex items-center gap-1.5">
                   <div className="w-4 h-4 rounded-sm bg-muted ring-[3px] ring-green-500/90 ring-inset" />
-                  <span>Kelas Sedang Berjalan (Realtime)</span>
+                  <span>Kelas Sedang Berjalan</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <div className="px-1.5 py-0.5 rounded-sm text-[10px] font-bold bg-green-100 text-green-800 border border-green-400 ring-2 ring-green-500/50">
-                    JD
+                  <div className="relative w-4 h-4 overflow-hidden rounded-sm bg-muted">
+                    <SynchronizedJagaSnakeBorder isTerlambat={false} />
                   </div>
-                  <span>Asisten Hadir Jaga (RFID)</span>
+                  <span>Asisten Hadir Jaga</span>
                 </div>
               </div>
             </>
@@ -1017,10 +1016,10 @@ export default function DashboardCharts({
               </div>
             ) : (
               <>
-                <div className="relative mx-auto flex w-full max-w-[240px] items-center justify-center">
+                <div className="mx-auto flex w-full max-w-[240px] items-center justify-center">
                   <ChartContainer
                     config={chartConfigAsprak}
-                    className="h-[200px] w-full aspect-auto"
+                    className="mx-auto aspect-square max-h-[210px] w-full"
                   >
                     <PieChart>
                       <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
@@ -1028,28 +1027,53 @@ export default function DashboardCharts({
                         data={dataAsprak}
                         dataKey="count"
                         nameKey="label"
-                        innerRadius={56}
-                        outerRadius={82}
+                        innerRadius={58}
+                        outerRadius={84}
+                        minAngle={5}
                         paddingAngle={2}
-                        stroke="var(--background)"
-                        strokeWidth={2}
+                        cornerRadius={4}
+                        strokeWidth={0}
                         isAnimationActive={false}
                       >
                         {dataAsprak.map((entry) => (
                           <Cell key={entry.name} fill={entry.fill} />
                         ))}
+                        <Label
+                          content={({ viewBox }) => {
+                            if (viewBox && 'cx' in viewBox && 'cy' in viewBox) {
+                              return (
+                                <text
+                                  x={viewBox.cx}
+                                  y={viewBox.cy}
+                                  textAnchor="middle"
+                                  dominantBaseline="middle"
+                                >
+                                  <tspan
+                                    x={viewBox.cx}
+                                    y={viewBox.cy}
+                                    className="fill-foreground text-2xl font-bold tabular-nums"
+                                  >
+                                    {totalAsprak}
+                                  </tspan>
+                                  <tspan
+                                    x={viewBox.cx}
+                                    y={(viewBox.cy || 0) + 20}
+                                    className="fill-muted-foreground text-xs"
+                                  >
+                                    Asprak
+                                  </tspan>
+                                </text>
+                              );
+                            }
+                            return null;
+                          }}
+                        />
                       </Pie>
                     </PieChart>
                   </ChartContainer>
-                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span className="text-2xl font-bold tabular-nums text-foreground">
-                      {totalAsprak}
-                    </span>
-                    <span className="text-xs text-muted-foreground">Asprak</span>
-                  </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 border-t border-border pt-3 sm:grid-cols-3">
+                <div className="grid max-h-32 grid-cols-2 gap-x-3 gap-y-2.5 overflow-y-auto sm:grid-cols-[repeat(auto-fit,minmax(88px,1fr))]">
                   {dataAsprak.map((item) => (
                     <div key={item.name} className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-1.5">

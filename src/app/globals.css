@@ -334,4 +334,13 @@
 .dark .asprak-badge-indigo { background: rgba(55, 48, 163, 0.25); color: #a5b4fc; border: 1px solid rgba(165, 180, 252, 0.3); }
 .dark .asprak-badge-teal { background: rgba(17, 94, 89, 0.25); color: #5eead4; border: 1px solid rgba(94, 234, 212, 0.3); }
 
+@keyframes text-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
 

@@ -18,7 +18,8 @@ interface StatCardProps {
   valueStyle?: React.CSSProperties;
   headline?: string;
   headlineIcon?: LucideIcon;
-  description: string;
+  headlineSlot?: React.ReactNode;
+  description: React.ReactNode;
   badge?: StatCardBadge;
   href?: string;
   loading?: boolean;
@@ -31,6 +32,7 @@ export function StatCard({
   valueClassName,
   valueStyle,
   headlineIcon: HeadlineIcon,
+  headlineSlot,
   description,
   badge,
   href,
@@ -73,12 +75,12 @@ export function StatCard({
           </CardTitle>
         </div>
 
-        {HeadlineIcon && (
+        {(headlineSlot || HeadlineIcon) && (
           <div
             aria-hidden="true"
             className="flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-transparent text-muted-foreground"
           >
-            <HeadlineIcon className="size-4" />
+            {headlineSlot ?? (HeadlineIcon && <HeadlineIcon className="size-4" />)}
           </div>
         )}
       </CardHeader>
