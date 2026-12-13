@@ -4,6 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { useIwanPolling } from '@/hooks/useIwanPolling';
 import { fetchIwanData } from '@/lib/iwanPolling';
+import { RoomFloorPlan } from '@/components/iwan/RoomFloorPlan';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -13,7 +14,6 @@ import {
   Card,
   CardAction,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
@@ -125,6 +125,7 @@ export default function IwanRoomsPage() {
   const [isLoading, setIsLoading] = React.useState(true);
   const [isSessionLoading, setIsSessionLoading] = React.useState(false);
   const [autoRefresh, setAutoRefresh] = React.useState(false);
+  const [seatViewMode, setSeatViewMode] = React.useState<'denah' | 'grid'>('denah');
 
   const [isCreateRoomOpen, setIsCreateRoomOpen] = React.useState(false);
   const [newRoomName, setNewRoomName] = React.useState('');
@@ -643,12 +644,9 @@ export default function IwanRoomsPage() {
               </div>
 
               {/* Denah kursi */}
-              <Card className="gap-4 rounded-md bg-transparent py-4 shadow-none">
-                <CardHeader className="px-4">
+              <Card className="gap-2 rounded-md bg-transparent py-3 shadow-none">
+                <CardHeader className="px-3">
                   <CardTitle className="text-base">Denah kursi</CardTitle>
-                  <CardDescription>
-                    {selectedRoom.name} · {capacity} kursi
-                  </CardDescription>
                   <CardAction>
                     <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                       <span className="flex items-center gap-1.5">
@@ -667,11 +665,39 @@ export default function IwanRoomsPage() {
                         <span className="size-2 rounded-full border border-dashed border-muted-foreground" />
                         Kosong
                       </span>
+                      <ToggleGroup
+                        type="single"
+                        size="sm"
+                        variant="outline"
+                        value={seatViewMode}
+                        onValueChange={(v) => {
+                          if (v === 'denah' || v === 'grid') setSeatViewMode(v);
+                        }}
+                        aria-label="Mode tampilan denah kursi"
+                      >
+                        <ToggleGroupItem value="denah" className="h-7 px-2.5 text-xs">
+                          Denah
+                        </ToggleGroupItem>
+                        <ToggleGroupItem value="grid" className="h-7 px-2.5 text-xs">
+                          Grid
+                        </ToggleGroupItem>
+                      </ToggleGroup>
                     </div>
                   </CardAction>
                 </CardHeader>
-                <CardContent className="px-4">
-                  <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-8 xl:grid-cols-10">
+                <CardContent className="px-2">
+                  {seatViewMode === 'denah' && capacity <= 48 ? (
+                    <RoomFloorPlan
+                      capacity={capacity}
+                      claimedDeviceMap={claimedDeviceMap}
+                      latestEvidenceBySeat={latestEvidenceBySeat}
+                      onSelectEvidence={(seatNum) => {
+                        const ev = latestEvidenceBySeat.get(seatNum);
+                        if (ev) setSelectedEvidence(ev);
+                      }}
+                    />
+                  ) : (
+                    <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 md:grid-cols-8 xl:grid-cols-10">
                     {Array.from({ length: capacity }, (_, i) => i + 1).map((seatNum) => {
                       const dev = claimedDeviceMap.get(seatNum);
                       const seatEvidence = latestEvidenceBySeat.get(seatNum);
@@ -695,13 +721,16 @@ export default function IwanRoomsPage() {
                         <Tooltip key={seatNum}>
                           <TooltipTrigger asChild>{tile}</TooltipTrigger>
                           <TooltipContent>
-                            {dev.label} · {DEVICE_STATUS_LABEL[dev.computedStatus]} · {dev.macAddress} · {dev.localIp}
-                            {seatEvidence ? ` · Terdeteksi: ${seatEvidence.windowTitle} (Klik untuk bukti)` : ''}
+                            {dev.label} ·{' '}
+                            {seatEvidence
+                              ? 'Kecurangan terdeteksi (Klik untuk bukti)'
+                              : DEVICE_STATUS_LABEL[dev.computedStatus]}
                           </TooltipContent>
                         </Tooltip>
                       );
                     })}
-                  </div>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </div>
