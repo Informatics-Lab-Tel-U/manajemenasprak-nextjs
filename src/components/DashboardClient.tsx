@@ -17,6 +17,7 @@ import { useDashboard } from '@/hooks/useDashboard';
 import { useIwanEvidenceRealtime } from '@/hooks/useIwanEvidenceRealtime';
 import { useScheduleData } from '@/hooks/useScheduleData';
 import { LabStatus, useMonitoringStore } from '@/store/useMonitoringStore';
+import { getDashboardNow } from '@/utils/jagaUtils';
 import type { DashboardStats } from '@/services/databaseService';
 import type { Jadwal, JadwalPengganti } from '@/types/database';
 
@@ -77,7 +78,7 @@ export default function DashboardClient({
     initMonitoring();
   }, [initialMonitoringData, setInitialLabStatus, initMonitoring]);
 
-  const todayDate = now;
+  const todayDate = getDashboardNow(now);
   const todayLabel = format(todayDate, 'EEEE', { locale: id });
   const formattedDate = format(todayDate, 'd MMMM yyyy', { locale: id });
   const termLabel = selectedTerm ? `term ${selectedTerm}` : 'term ini';
@@ -107,9 +108,9 @@ export default function DashboardClient({
       <BirthdayConfetti />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">
-          <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
             Beranda
-          </h2>
+          </h1>
           <p className="text-sm text-muted-foreground" suppressHydrationWarning>
             Modul {activeModul} · {todayLabel}, {formattedDate}
           </p>
@@ -236,10 +237,10 @@ export default function DashboardClient({
           }
           valueStyle={{ transition: 'color 2000ms ease-out' }}
           headlineIcon={AlertTriangle}
-          description="Terdeteksi oleh IWAN"
+          description="Total tangkapan layar tercatat"
           badge={
-            evidenceRealtime.totalCount > 0
-              ? { label: 'Perlu ditinjau', icon: AlertTriangle, tone: 'warning' }
+            evidenceRealtime.recentInsertIds.size > 0
+              ? { label: 'Baru masuk', icon: AlertTriangle, tone: 'warning' }
               : undefined
           }
           href="/iwan/evidence"

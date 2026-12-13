@@ -33,7 +33,7 @@ import { useMonitoringStore } from '@/store/useMonitoringStore';
 import { usePresensiJagaStore } from '@/store/usePresensiJagaStore';
 import { Jadwal, JadwalPengganti } from '@/types/database';
 import { getCourseColor } from '@/utils/colorUtils';
-import { getJagaShiftsByDay } from '@/utils/jagaUtils';
+import { getDashboardNow, getJagaShiftsByDay } from '@/utils/jagaUtils';
 
 const MAX_JAGA_CODES = 6;
 const DASHBOARD_LAYOUT_STORAGE_KEY = 'manas:beranda-layout-v1';
@@ -324,7 +324,7 @@ export default function DashboardCharts({
       evidenceListRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, [recentInsertIds]);
-  const todayDate = storeNow;
+  const todayDate = getDashboardNow(storeNow);
 
   const uniqueRooms = useMemo(() => ROOMS, []);
 
@@ -516,10 +516,10 @@ export default function DashboardCharts({
             )}
             <div className="min-w-0 space-y-1">
               <CardTitle className="text-base font-semibold">
-                Jadwal Hari Ini ({todayWeekdayName})
+                Jadwal Hari Ini
               </CardTitle>
               <CardDescription className="text-xs">
-                Modul {activeModul} · {term ? `Term ${term}` : 'Semua term'} ·{' '}
+                {term ? `Term ${term}` : 'Semua term'} ·{' '}
                 {processedJadwalList.length} kelas ({programType === 'REGULER' ? 'Reguler' : 'PJJ'})
               </CardDescription>
             </div>
@@ -1140,11 +1140,8 @@ export default function DashboardCharts({
                   <GripVertical className="size-4" aria-hidden="true" />
                 </button>
               )}
-              <div className="min-w-0 space-y-1">
+              <div className="min-w-0">
                 <CardTitle className="text-base font-semibold">Log Kecurangan</CardTitle>
-                <CardDescription className="text-xs">
-                  Deteksi aktivitas terlarang secara realtime
-                </CardDescription>
               </div>
             </div>
             <Button
@@ -1232,23 +1229,10 @@ export default function DashboardCharts({
                   <GripVertical className="size-4" aria-hidden="true" />
                 </button>
               )}
-              <div className="min-w-0 space-y-1">
+              <div className="min-w-0">
                 <CardTitle className="text-base font-semibold">Distribusi Jadwal</CardTitle>
-                <CardDescription className="text-xs">
-                  Proporsi kelas praktikum per hari dalam seminggu
-                </CardDescription>
               </div>
             </div>
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="min-h-11 sm:min-h-8 shrink-0 bg-transparent border-border hover:bg-accent/50"
-            >
-              <Link prefetch={false} href="/jadwal">
-                Jadwal
-              </Link>
-            </Button>
           </CardHeader>
 
           <CardContent className="flex-1 flex flex-col justify-between gap-4 px-5">
@@ -1269,7 +1253,7 @@ export default function DashboardCharts({
             ) : dataJadwal.length === 0 || totalJadwalWeek === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border p-6 text-center">
                 <p className="text-sm text-muted-foreground">
-                  Belum ada jadwal terjadwal pada term ini.
+                  Belum ada jadwal pada term ini.
                 </p>
                 <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-8 bg-transparent">
                   <Link prefetch={false} href="/jadwal">

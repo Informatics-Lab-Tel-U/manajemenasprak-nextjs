@@ -47,3 +47,24 @@ export const determineActiveModul = (
   return matched[0]?.modul || 1;
 };
 
+const MOCK_WEEKDAY_DATES: Record<string, number> = {
+  SENIN: 7,
+  SELASA: 8,
+  RABU: 9,
+  KAMIS: 10,
+  JUMAT: 11,
+  SABTU: 12,
+  MINGGU: 13,
+};
+
+/**
+ * Dev-only helper untuk meng-override hari aktif di Beranda lewat NEXT_PUBLIC_MOCK_DAY (mis. "RABU").
+ */
+export const getDashboardNow = (realNow: Date): Date => {
+  if (process.env.NODE_ENV !== 'development') return realNow;
+  const mockDay = process.env.NEXT_PUBLIC_MOCK_DAY?.trim().toUpperCase();
+  const dayOfMonth = mockDay ? MOCK_WEEKDAY_DATES[mockDay] : undefined;
+  if (!dayOfMonth) return realNow;
+  return new Date(2026, 11, dayOfMonth, realNow.getHours(), realNow.getMinutes(), realNow.getSeconds());
+};
+
