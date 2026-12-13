@@ -42,7 +42,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { RefreshCw, Search, Copy, Edit2, Trash2, Check, Monitor, Wifi, WifiOff } from 'lucide-react';
+import { RefreshCw, Search, Copy, Edit2, Trash2, Check, Monitor, Wifi, WifiOff, ChevronLeft, ChevronRight } from 'lucide-react';
 
 // Lebih lega dari px-2 default di sisi tepi tabel, supaya kolom pertama dan terakhir tidak menempel ke border.
 const TABLE_EDGE_PADDING =
@@ -69,11 +69,28 @@ interface RoomOption {
   name: string;
 }
 
+interface IwanDevicePage {
+  items: DeviceItem[];
+  totalCount: number;
+  onlineCount: number;
+  offlineCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
 export default function IwanDevicesPage() {
   const [devices, setDevices] = React.useState<DeviceItem[]>([]);
   const [rooms, setRooms] = React.useState<RoomOption[]>([]);
   const [selectedRoomFilter, setSelectedRoomFilter] = React.useState<string>('ALL');
   const [searchQuery, setSearchQuery] = React.useState<string>('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = React.useState<string>('');
+  const [currentPage, setCurrentPage] = React.useState<number>(1);
+  const [pageSize, setPageSize] = React.useState<number>(10);
+  const [totalCount, setTotalCount] = React.useState<number>(0);
+  const [onlineCount, setOnlineCount] = React.useState<number>(0);
+  const [offlineCount, setOfflineCount] = React.useState<number>(0);
+  const [totalPages, setTotalPages] = React.useState<number>(1);
   const [isLoading, setIsLoading] = React.useState(true);
   const [autoRefresh, setAutoRefresh] = React.useState(false);
   const [lastUpdated, setLastUpdated] = React.useState(0);
@@ -93,11 +110,22 @@ export default function IwanDevicesPage() {
     const controller = new AbortController();
     deviceRequest.current = controller;
     const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-    const query = selectedRoomFilter === 'ALL' ? '' : `?roomId=${encodeURIComponent(selectedRoomFilter)}`;
+
+    const params = new URLSearchParams({
+      page: String(currentPage),
+      pageSize: String(pageSize),
+      search: debouncedSearchQuery,
+    });
+    if (selectedRoomFilter !== 'ALL') params.set('roomId', selectedRoomFilter);
+
     try {
-      const data = await fetchIwanData<DeviceItem[]>(`/api/iwan/devices${query}`, requestSignal);
+      const data = await fetchIwanData<IwanDevicePage>(`/api/iwan/devices?${params.toString()}`, requestSignal);
       if (!requestSignal.aborted) {
-        setDevices(data);
+        setDevices(data.items);
+        setTotalCount(data.totalCount);
+        setOnlineCount(data.onlineCount);
+        setOfflineCount(data.offlineCount);
+        setTotalPages(data.totalPages);
         setLastUpdated(Date.now());
       }
     } catch (error) {
@@ -106,7 +134,7 @@ export default function IwanDevicesPage() {
       if (deviceRequest.current === controller) deviceRequest.current = null;
       if (!requestSignal.aborted) setIsLoading(false);
     }
-  }, [selectedRoomFilter]);
+  }, [selectedRoomFilter, currentPage, pageSize, debouncedSearchQuery]);
 
   const loadRoomOptions = React.useCallback(async (signal?: AbortSignal) => {
     const data = await fetchIwanData<RoomOption[]>('/api/iwan/rooms?view=options', signal);
@@ -130,6 +158,18 @@ export default function IwanDevicesPage() {
   useIwanPolling(pollDevicesIfIdle, 8000, 'Gagal memuat data perangkat', autoRefresh, false);
   useIwanPolling(loadRoomOptions, 0, 'Gagal memuat daftar ruangan');
   React.useEffect(() => () => deviceRequest.current?.abort(), []);
+
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+      setCurrentPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  React.useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
 
   async function handleEditSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -194,23 +234,7 @@ export default function IwanDevicesPage() {
     return `${Math.floor(diffHours / 24)} hari lalu`;
   }
 
-  const filteredDevices = devices.filter((d) => {
-    if (selectedRoomFilter !== 'ALL' && d.roomId !== selectedRoomFilter) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      return (
-        d.label.toLowerCase().includes(q) ||
-        d.macAddress.toLowerCase().includes(q) ||
-        d.localIp.toLowerCase().includes(q) ||
-        (d.hostnameRaw || '').toLowerCase().includes(q) ||
-        d.roomName.toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
-
-  const totalCount = devices.length;
-  const onlineCount = devices.filter((d) => d.computedStatus !== 'offline').length;
+  const paginatedDevices = devices;
 
   return (
     <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
@@ -266,14 +290,14 @@ export default function IwanDevicesPage() {
         />
         <StatCard
           title="Offline"
-          value={totalCount - onlineCount}
+          value={offlineCount}
           headlineIcon={WifiOff}
           description="Tidak ada heartbeat terbaru"
           loading={isLoading && devices.length === 0}
           badge={
             totalCount - onlineCount > 0
               ? {
-                  label: `${totalCount - onlineCount} Offline`,
+                  label: `${offlineCount} Offline`,
                   icon: WifiOff,
                   tone: 'warning',
                 }
@@ -295,7 +319,13 @@ export default function IwanDevicesPage() {
             />
           </div>
           <div className="sm:ml-auto">
-            <Select value={selectedRoomFilter} onValueChange={setSelectedRoomFilter}>
+            <Select
+              value={selectedRoomFilter}
+              onValueChange={(value) => {
+                setSelectedRoomFilter(value);
+                setCurrentPage(1);
+              }}
+            >
               <SelectTrigger className="w-full sm:w-[200px]">
                 <SelectValue placeholder="Pilih Ruangan" />
               </SelectTrigger>
@@ -336,14 +366,14 @@ export default function IwanDevicesPage() {
                     ))}
                   </TableRow>
                 ))
-              ) : filteredDevices.length === 0 ? (
+              ) : paginatedDevices.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={9} className="h-32 text-center text-muted-foreground">
                     Tidak ada perangkat yang sesuai.
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredDevices.map((dev) => {
+                paginatedDevices.map((dev) => {
                   const isOnline = dev.computedStatus !== 'offline';
                   const isStreaming = dev.computedStatus === 'streaming';
                   return (
@@ -351,7 +381,7 @@ export default function IwanDevicesPage() {
                       <TableCell className="font-medium tabular-nums">#{dev.seatNumber}</TableCell>
                       <TableCell className="font-medium">{dev.label}</TableCell>
                       <TableCell>
-                        <Badge variant="outline" className="px-1.5 text-muted-foreground">{dev.roomName}</Badge>
+                        {dev.roomName}
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline" className="gap-1.5 px-1.5 font-mono">
@@ -425,6 +455,53 @@ export default function IwanDevicesPage() {
               )}
             </TableBody>
           </Table>
+        </div>
+
+        {/* Pagination */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span>Baris per halaman</span>
+            <Select
+              value={String(pageSize)}
+              onValueChange={(value) => {
+                setPageSize(Number(value));
+                setCurrentPage(1);
+              }}
+            >
+              <SelectTrigger size="sm" className="w-[70px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {[10, 20, 30, 50].map((size) => (
+                  <SelectItem key={size} value={String(size)}>{size}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="text-sm text-muted-foreground">
+              Menampilkan {devices.length} dari {totalCount} perangkat
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                disabled={currentPage === 1}
+              >
+                <ChevronLeft className="h-4 w-4" />
+                Sebelumnya
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+                disabled={currentPage === totalPages}
+              >
+                Selanjutnya
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+          <span className="text-sm font-medium tabular-nums">Halaman {currentPage} dari {totalPages}</span>
         </div>
       </div>
 

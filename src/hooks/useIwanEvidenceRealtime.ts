@@ -34,51 +34,94 @@ export function mapEvidenceRow(row: Record<string, unknown>): EvidenceLogItem {
 
 interface UseIwanEvidenceRealtimeOptions {
   roomId?: string;
+  page?: number;
+  pageSize?: number;
   limit?: number;
+  searchQuery?: string;
   enabled?: boolean;
   autoFetch?: boolean;
 }
 
+export interface EvidencePageResult {
+  items: EvidenceLogItem[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
 async function fetchEvidenceRows(
   roomId: string,
-  limit: number,
+  page: number,
+  pageSize: number,
+  searchQuery: string,
   signal?: AbortSignal,
-): Promise<{ items: EvidenceLogItem[]; totalCount: number }> {
-  // Query directly from Supabase to avoid unnecessary Cloudflare Workers requests
+): Promise<EvidencePageResult> {
   const supabase = createClient();
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
   let query = supabase
     .from('iwan_evidence_logs')
     .select('*', { count: 'exact' })
-    .order('detected_at', { ascending: false })
-    .limit(limit);
+    .order('detected_at', { ascending: false });
 
   if (roomId !== 'ALL') {
     query = query.eq('room_id', roomId);
   }
 
-  const { data: rows, count, error: sbError } = await query;
-  if (!sbError && rows) {
-    const items = rows.map((r) => mapEvidenceRow(r as Record<string, unknown>));
-    return { items, totalCount: typeof count === 'number' ? count : items.length };
+  const cleanSearch = searchQuery.trim().slice(0, 100).replace(/[%,]/g, '');
+  if (cleanSearch) {
+    const searchParts = [
+      `device_label.ilike.*${cleanSearch}*`,
+      `room_name.ilike.*${cleanSearch}*`,
+      `window_title.ilike.*${cleanSearch}*`,
+    ];
+    if (/^\d+$/.test(cleanSearch)) {
+      searchParts.push(`seat_number.eq.${cleanSearch}`);
+    }
+    query = query.or(searchParts.join(','));
   }
 
-  // Fallback to Hono API if Supabase RLS policy is not yet applied
-  const apiQuery =
-    roomId === 'ALL'
-      ? `?limit=${limit}`
-      : `?roomId=${encodeURIComponent(roomId)}&limit=${limit}`;
-  const items = await fetchIwanData<EvidenceLogItem[]>(`/api/iwan/evidence${apiQuery}`, signal);
-  return { items, totalCount: items.length };
+  const { data: rows, count, error: sbError } = await query.range(from, to);
+  if (!sbError && rows) {
+    const items = rows.map((r) => mapEvidenceRow(r as Record<string, unknown>));
+    const totalCount = typeof count === 'number' ? count : items.length;
+    return {
+      items,
+      totalCount,
+      page,
+      pageSize,
+      totalPages: Math.max(1, Math.ceil(totalCount / pageSize)),
+    };
+  }
+
+  const params = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  if (roomId !== 'ALL') params.set('roomId', roomId);
+  if (cleanSearch) params.set('search', cleanSearch);
+
+  const result = await fetchIwanData<EvidencePageResult>(
+    `/api/iwan/evidence?${params.toString()}`,
+    signal,
+  );
+  return result;
 }
 
 export function useIwanEvidenceRealtime({
   roomId = 'ALL',
+  page = 1,
+  pageSize,
   limit = 50,
+  searchQuery = '',
   enabled = true,
   autoFetch = false,
 }: UseIwanEvidenceRealtimeOptions = {}) {
+  const resolvedPageSize = pageSize ?? limit;
   const [logs, setLogs] = React.useState<EvidenceLogItem[]>([]);
   const [totalCount, setTotalCount] = React.useState(0);
+  const [totalPages, setTotalPages] = React.useState(1);
   const [recentInsertIds, setRecentInsertIds] = React.useState<Set<string>>(() => new Set());
   const [isLoading, setIsLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -98,15 +141,18 @@ export function useIwanEvidenceRealtime({
         : controller.signal;
 
       try {
-        const { items, totalCount: nextCount } = await fetchEvidenceRows(
+        const { items, totalCount: nextCount, totalPages: nextPages } = await fetchEvidenceRows(
           roomId,
-          limit,
+          page,
+          resolvedPageSize,
+          searchQuery,
           requestSignal,
         );
         if (!requestSignal.aborted) {
           knownIdsRef.current = new Set(items.map((item) => item.id));
           setLogs(items);
           setTotalCount(nextCount);
+          setTotalPages(nextPages);
           setLoadError(null);
           setLastUpdated(Date.now());
         }
@@ -122,18 +168,19 @@ export function useIwanEvidenceRealtime({
         if (!requestSignal.aborted) setIsLoading(false);
       }
     },
-    [roomId, limit],
+    [roomId, page, resolvedPageSize, searchQuery],
   );
 
   React.useEffect(() => {
     if (!autoFetch) return;
     const controller = new AbortController();
-    fetchEvidenceRows(roomId, limit, controller.signal)
-      .then(({ items, totalCount: nextCount }) => {
+    fetchEvidenceRows(roomId, page, resolvedPageSize, searchQuery, controller.signal)
+      .then(({ items, totalCount: nextCount, totalPages: nextPages }) => {
         if (controller.signal.aborted) return;
         knownIdsRef.current = new Set(items.map((item) => item.id));
         setLogs(items);
         setTotalCount(nextCount);
+        setTotalPages(nextPages);
         setLoadError(null);
         setLastUpdated(Date.now());
         setIsLoading(false);
@@ -146,7 +193,7 @@ export function useIwanEvidenceRealtime({
         setIsLoading(false);
       });
     return () => controller.abort();
-  }, [autoFetch, roomId, limit]);
+  }, [autoFetch, roomId, page, resolvedPageSize, searchQuery]);
 
   // Supabase Realtime subscription (0 CF Workers requests)
   React.useEffect(() => {
@@ -188,24 +235,7 @@ export function useIwanEvidenceRealtime({
           (payload) => {
             if (payload.eventType === 'INSERT' && payload.new) {
               const newItem = mapEvidenceRow(payload.new as Record<string, unknown>);
-              if (!knownIdsRef.current.has(newItem.id)) {
-                knownIdsRef.current.add(newItem.id);
-                setTotalCount((c) => c + 1);
-              }
-              setLogs((prev) => {
-                if (prev.some((item) => item.id === newItem.id)) return prev;
-                return [newItem, ...prev]
-                  .sort(
-                    (a, b) =>
-                      new Date(b.detectedAt).getTime() - new Date(a.detectedAt).getTime(),
-                  )
-                  .slice(0, limit);
-              });
-              setRecentInsertIds((prev) => {
-                const next = new Set(prev);
-                next.add(newItem.id);
-                return next;
-              });
+              setRecentInsertIds((prev) => new Set(prev).add(newItem.id));
               const existingTimer = highlightTimers.current.get(newItem.id);
               if (existingTimer) clearTimeout(existingTimer);
               const timer = setTimeout(() => {
@@ -219,46 +249,24 @@ export function useIwanEvidenceRealtime({
               }, 3000);
               highlightTimers.current.set(newItem.id, timer);
               setLastUpdated(Date.now());
-            } else if (payload.eventType === 'UPDATE' && payload.new) {
-              const updated = mapEvidenceRow(payload.new as Record<string, unknown>);
-              setLogs((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+              void loadEvidenceLogs().catch(() => {});
+            } else if (payload.eventType === 'UPDATE' || payload.eventType === 'DELETE') {
               setLastUpdated(Date.now());
-            } else if (payload.eventType === 'DELETE' && payload.old) {
-              const deletedId = (payload.old as { id?: string }).id;
-              if (deletedId) {
-                knownIdsRef.current.delete(deletedId);
-                setLogs((prev) => prev.filter((item) => item.id !== deletedId));
-                setTotalCount((c) => Math.max(0, c - 1));
-                setLastUpdated(Date.now());
-              }
+              void loadEvidenceLogs().catch(() => {});
             }
           },
         )
-        .subscribe((status, err) => {
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-            console.warn('[IwanEvidence] Realtime status:', status, err?.message);
-          }
-        });
+        .subscribe();
     };
 
-    void subscribeRealtime();
-
-    const {
-      data: { subscription: authSubscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.access_token) {
-        void supabase.realtime.setAuth(session.access_token);
-      }
-    });
+    subscribeRealtime().catch(console.error);
 
     return () => {
       disposed = true;
-      authSubscription.unsubscribe();
-      if (activeChannel) {
-        void supabase.removeChannel(activeChannel);
-      }
+      logsRequest.current?.abort();
+      void activeChannel?.unsubscribe();
     };
-  }, [enabled, roomId, limit]);
+  }, [enabled, roomId, resolvedPageSize, page, searchQuery, loadEvidenceLogs]);
 
   React.useEffect(
     () => () => {
@@ -273,6 +281,7 @@ export function useIwanEvidenceRealtime({
     logs,
     setLogs,
     totalCount,
+    totalPages,
     recentInsertIds,
     isLoading,
     loadError,

@@ -11,7 +11,6 @@ import {
 import { fetchIwanData } from '@/lib/iwanPolling';
 import { DEFAULT_FORBIDDEN_PATTERNS, type IwanPolicyState } from '@/lib/iwanPolicy';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -78,17 +77,22 @@ function IwanEvidenceContent() {
   const [currentPage, setCurrentPage] = React.useState<number>(1);
   const [pageSize, setPageSize] = React.useState<number>(10);
   const [realtimeEnabled, setRealtimeEnabled] = React.useState(true);
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = React.useState<string>('');
 
   const {
     logs,
     setLogs,
+    totalCount,
+    totalPages,
     isLoading,
     loadError,
     lastUpdated,
     loadEvidenceLogs,
   } = useIwanEvidenceRealtime({
     roomId: selectedRoomFilter,
-    limit: 50,
+    page: currentPage,
+    pageSize,
+    searchQuery: debouncedSearchQuery,
     enabled: realtimeEnabled,
   });
 
@@ -296,12 +300,9 @@ function IwanEvidenceContent() {
     return true;
   });
 
-  const totalPages = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
+  const clientTotalPages = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
-  const paginatedLogs = filteredLogs.slice(
-    (safeCurrentPage - 1) * pageSize,
-    safeCurrentPage * pageSize,
-  );
+  const paginatedLogs = logs;
 
   const visibleIdSet = new Set(logs.map((l) => l.id));
   const activeSelectedCount = Array.from(selectedIds).filter((id) => visibleIdSet.has(id)).length;
@@ -319,6 +320,18 @@ function IwanEvidenceContent() {
       return next;
     });
   };
+
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+      setCurrentPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  React.useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
 
   return (
     <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
@@ -421,14 +434,14 @@ function IwanEvidenceContent() {
             {activeSelectedCount} item dipilih
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            {filteredLogs.length > paginatedLogs.length && activeSelectedCount < filteredLogs.length && (
+            {totalCount > paginatedLogs.length && activeSelectedCount < totalCount && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setSelectedIds(new Set(filteredLogs.map((l) => l.id)))}
+                onClick={() => setSelectedIds(new Set(logs.map((l) => l.id)))}
               >
-                Pilih semua ({filteredLogs.length})
+                Pilih semua ({paginatedLogs.length})
               </Button>
             )}
             <Button
@@ -467,9 +480,13 @@ function IwanEvidenceContent() {
                   disabled={paginatedLogs.length === 0}
                 />
               </TableHead>
-              <TableHead className="w-[180px]">Waktu Deteksi</TableHead>
-              <TableHead className="w-[140px]">Ruangan</TableHead>
-              <TableHead className="w-[150px]">Kursi &amp; Label PC</TableHead>
+              <TableHead className="w-[180px]">
+                Waktu Deteksi
+              </TableHead>
+              <TableHead className="w-[140px]">
+                Ruangan
+              </TableHead>
+              <TableHead className="w-[150px]">PC</TableHead>
               <TableHead>Judul Jendela Terdeteksi</TableHead>
               <TableHead className="w-[140px]">Bukti Layar</TableHead>
               <TableHead className="w-[140px] text-right">Aksi</TableHead>
@@ -482,7 +499,7 @@ function IwanEvidenceContent() {
                   Memuat daftar log kecurangan...
                 </TableCell>
               </TableRow>
-            ) : filteredLogs.length === 0 ? (
+            ) : paginatedLogs.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} className="h-40 text-center">
                   {searchQuery.trim() || selectedRoomFilter !== 'ALL' ? (
@@ -545,15 +562,10 @@ function IwanEvidenceContent() {
                     </div>
                   </TableCell>
                   <TableCell>
-                    <Badge variant="outline" className="px-1.5 text-muted-foreground">
-                      {item.roomName}
-                    </Badge>
+                    {item.roomName}
                   </TableCell>
                   <TableCell className="font-medium tabular-nums">
-                    <span className="text-destructive">
-                      #{String(item.seatNumber).padStart(2, '0')}
-                    </span>{' '}
-                    · {item.deviceLabel}
+                    PC {item.seatNumber}
                   </TableCell>
                   <TableCell className="max-w-[360px]">
                     <p
@@ -676,9 +688,8 @@ function IwanEvidenceContent() {
         <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>
-              Bukti Kecurangan · {selectedEvidence?.roomName} (Kursi #
-              {selectedEvidence ? String(selectedEvidence.seatNumber).padStart(2, '0') : ''} ·{' '}
-              {selectedEvidence?.deviceLabel})
+              Bukti Kecurangan · {selectedEvidence?.roomName} · PC{' '}
+              {selectedEvidence ? String(selectedEvidence.seatNumber) : ''}
             </DialogTitle>
           </DialogHeader>
           {selectedEvidence && (
@@ -745,9 +756,8 @@ function IwanEvidenceContent() {
           <AlertDialogHeader>
             <AlertDialogTitle>Hapus Bukti Kecurangan?</AlertDialogTitle>
             <AlertDialogDescription>
-              Catatan insiden untuk <strong>{deletingEvidence?.deviceLabel}</strong> (Kursi #
-              {deletingEvidence ? String(deletingEvidence.seatNumber).padStart(2, '0') : ''} ·{' '}
-              {deletingEvidence?.roomName}) beserta file screenshot di Supabase Storage akan dihapus permanen.
+              Catatan insiden untuk <strong>PC {deletingEvidence?.seatNumber}</strong> di ruangan{' '}
+              {deletingEvidence?.roomName} beserta file screenshot di Supabase Storage akan dihapus permanen.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
