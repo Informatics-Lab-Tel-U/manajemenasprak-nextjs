@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useIwanPolling } from '@/hooks/useIwanPolling';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -45,6 +46,7 @@ import {
   Search,
   ShieldBan,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 
 const TABLE_EDGE_PADDING =
@@ -195,6 +197,8 @@ export default function IwanDomainReviewPage() {
   const [enqueueInput, setEnqueueInput] = React.useState('');
   const [enqueuePolicy, setEnqueuePolicy] = React.useState('DEFAULT');
   const [isSubmittingEnqueue, setIsSubmittingEnqueue] = React.useState(false);
+  const [selectedKeys, setSelectedKeys] = React.useState<Set<string>>(() => new Set());
+  const [isReReviewing, setIsReReviewing] = React.useState(false);
 
   const [counts, setCounts] = React.useState<ReviewCounts>({
     review: 0,
@@ -337,6 +341,75 @@ export default function IwanDomainReviewPage() {
     }
   }
 
+  async function handleReReviewItems(
+    items: Array<{ hostname: string; coursePolicy: string }>,
+  ) {
+    if (items.length === 0) return;
+    setIsReReviewing(true);
+    try {
+      const res = await fetch('/api/iwan/enrichment/re-review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal mengantrekan re-tinjauan AI');
+      }
+      toast.success(`${json.queued ?? 0} domain masuk antrean re-tinjau AI`);
+      setSelectedKeys(new Set());
+      if (detailRow) {
+        setDetailRow(null);
+        setReviewNote('');
+      }
+      void loadReviews();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengantrekan re-tinjauan AI');
+    } finally {
+      setIsReReviewing(false);
+    }
+  }
+
+  async function handleReReviewAllPending() {
+    setIsReReviewing(true);
+    try {
+      const res = await fetch('/api/iwan/enrichment/re-review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          allReview: true,
+          risk: riskFilter !== 'ALL' ? riskFilter : undefined,
+          search: debouncedSearch || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal mengantrekan re-tinjauan massal');
+      }
+      const queued = Number(json.queued ?? 0);
+      toast.success(
+        queued > 0
+          ? `${queued} domain tinjauan masuk antrean klasifikasi AI`
+          : 'Semua domain tinjauan sudah berada dalam antrean AI',
+      );
+      setSelectedKeys(new Set());
+      void loadReviews();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengantrekan re-tinjauan massal');
+    } finally {
+      setIsReReviewing(false);
+    }
+  }
+
+  const rowKeyFor = (row: DomainKnowledgeRow) => `${row.hostname}:${row.course_policy}`;
+  const selectedRows = rows.filter((row) => selectedKeys.has(rowKeyFor(row)));
+  const allPageSelected = rows.length > 0 && rows.every((row) => selectedKeys.has(rowKeyFor(row)));
+  const somePageSelected = rows.some((row) => selectedKeys.has(rowKeyFor(row))) && !allPageSelected;
+
+  React.useEffect(() => {
+    setSelectedKeys(new Set());
+  }, [activeTab, riskFilter, debouncedSearch, page, pageSize]);
+
   const reviewCount = counts.review;
   const blockCount = counts.block;
   const allowCount = counts.allow;
@@ -356,6 +429,21 @@ export default function IwanDomainReviewPage() {
           Tinjauan Domain
         </h1>
         <div className="flex flex-wrap items-center gap-2">
+          {reviewCount > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleReReviewAllPending()}
+              disabled={isReReviewing || isLoading}
+              title="Kirim ulang domain berstatus Tinjauan ke AI agar langsung diklasifikasikan"
+            >
+              <Sparkles data-icon="inline-start" />
+              {isReReviewing
+                ? 'Mengantrekan...'
+                : `Re-Tinjau AI (${Math.min(reviewCount, 50)}${reviewCount > 50 ? `/${reviewCount}` : ''})`}
+            </Button>
+          )}
           <Button type="button" variant="outline" size="sm" onClick={handleRefresh} disabled={isLoading}>
             <RefreshCw data-icon="inline-start" />
             Segarkan
@@ -497,6 +585,41 @@ export default function IwanDomainReviewPage() {
         </div>
 
         <TabsContent value={activeTab} className="mt-0 space-y-4">
+          {selectedRows.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+              <span className="font-medium tabular-nums">
+                {selectedRows.length} domain dipilih
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isReReviewing}
+                  onClick={() =>
+                    void handleReReviewItems(
+                      selectedRows.map((r) => ({
+                        hostname: r.hostname,
+                        coursePolicy: r.course_policy,
+                      })),
+                    )
+                  }
+                >
+                  <Sparkles className="mr-1.5 size-3.5" />
+                  {isReReviewing ? 'Mengantrekan...' : `Re-Tinjau AI (${selectedRows.length})`}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setSelectedKeys(new Set())}
+                  disabled={isReReviewing}
+                >
+                  Batal
+                </Button>
+              </div>
+            </div>
+          )}
           {isLoading && rows.length === 0 ? (
             <TableSkeleton
               columnCount={4}
@@ -512,26 +635,54 @@ export default function IwanDomainReviewPage() {
               >
                 <TableHeader className="bg-muted">
                   <TableRow>
+                    <TableHead className="w-[40px]">
+                      <Checkbox
+                        aria-label="Pilih semua domain di halaman ini"
+                        checked={allPageSelected ? true : somePageSelected ? 'indeterminate' : false}
+                        onCheckedChange={(checked) => {
+                          if (checked) {
+                            setSelectedKeys(new Set(rows.map(rowKeyFor)));
+                          } else {
+                            setSelectedKeys(new Set());
+                          }
+                        }}
+                      />
+                    </TableHead>
                     <TableHead>Hostname</TableHead>
                     <TableHead className="w-[180px]">Kategori</TableHead>
                     <TableHead className="w-[120px]">Risiko</TableHead>
                     <TableHead className="w-[120px]">Status</TableHead>
-                    <TableHead className="w-[220px] text-right">Aksi</TableHead>
+                    <TableHead className="w-[260px] text-right">Aksi</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {paginatedRows.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={5} className="h-24 text-center text-sm text-muted-foreground">
+                      <TableCell colSpan={6} className="h-24 text-center text-sm text-muted-foreground">
                         Tidak ada domain untuk filter ini.
                       </TableCell>
                     </TableRow>
                   ) : (
                     paginatedRows.map((row) => {
-                      const rowKey = `${row.hostname}:${row.course_policy}`;
+                      const rowKey = rowKeyFor(row);
                       const isBusy = busyKey === rowKey;
+                      const isSelected = selectedKeys.has(rowKey);
                       return (
-                        <TableRow key={row.id}>
+                        <TableRow key={row.id} data-state={isSelected ? 'selected' : undefined}>
+                          <TableCell>
+                            <Checkbox
+                              aria-label={`Pilih ${row.hostname}`}
+                              checked={isSelected}
+                              onCheckedChange={(checked) => {
+                                setSelectedKeys((prev) => {
+                                  const next = new Set(prev);
+                                  if (checked) next.add(rowKey);
+                                  else next.delete(rowKey);
+                                  return next;
+                                });
+                              }}
+                            />
+                          </TableCell>
                           <TableCell className="max-w-[320px] font-mono text-sm font-medium">
                             <p className="truncate" title={row.hostname}>
                               {row.hostname}
@@ -568,6 +719,23 @@ export default function IwanDomainReviewPage() {
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="inline-flex items-center justify-end gap-1.5">
+                              {row.decision === 'review' && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`Re-tinjau AI ${row.hostname}`}
+                                  title="Re-tinjau dengan AI"
+                                  disabled={isReReviewing || isBusy}
+                                  onClick={() =>
+                                    void handleReReviewItems([
+                                      { hostname: row.hostname, coursePolicy: row.course_policy },
+                                    ])
+                                  }
+                                >
+                                  <Sparkles className="size-4" />
+                                </Button>
+                              )}
                               <Button
                                 type="button"
                                 variant="ghost"
@@ -724,6 +892,21 @@ export default function IwanDomainReviewPage() {
               </div>
 
               <DialogFooter className="gap-2 sm:gap-2">
+                {detailRow.decision === 'review' && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={isReReviewing || busyKey !== null}
+                    onClick={() =>
+                      void handleReReviewItems([
+                        { hostname: detailRow.hostname, coursePolicy: detailRow.course_policy },
+                      ])
+                    }
+                  >
+                    <Sparkles className="mr-1.5 size-3.5" />
+                    Re-Tinjau AI
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="outline"
