@@ -370,37 +370,6 @@ export default function IwanDomainReviewPage() {
     }
   }
 
-  async function handleReReviewAllPending() {
-    setIsReReviewing(true);
-    try {
-      const res = await fetch('/api/iwan/enrichment/re-review', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          allReview: true,
-          risk: riskFilter !== 'ALL' ? riskFilter : undefined,
-          search: debouncedSearch || undefined,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json?.ok) {
-        throw new Error(json?.error || 'Gagal mengantrekan re-tinjauan massal');
-      }
-      const queued = Number(json.queued ?? 0);
-      toast.success(
-        queued > 0
-          ? `${queued} domain tinjauan masuk antrean klasifikasi AI`
-          : 'Semua domain tinjauan sudah berada dalam antrean AI',
-      );
-      setSelectedKeys(new Set());
-      void loadReviews();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal mengantrekan re-tinjauan massal');
-    } finally {
-      setIsReReviewing(false);
-    }
-  }
-
   const rowKeyFor = (row: DomainKnowledgeRow) => `${row.hostname}:${row.course_policy}`;
   const selectedRows = rows.filter((row) => selectedKeys.has(rowKeyFor(row)));
   const allPageSelected = rows.length > 0 && rows.every((row) => selectedKeys.has(rowKeyFor(row)));
@@ -429,21 +398,6 @@ export default function IwanDomainReviewPage() {
           Tinjauan Domain
         </h1>
         <div className="flex flex-wrap items-center gap-2">
-          {reviewCount > 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void handleReReviewAllPending()}
-              disabled={isReReviewing || isLoading}
-              title="Kirim ulang domain berstatus Tinjauan ke AI agar langsung diklasifikasikan"
-            >
-              <Sparkles data-icon="inline-start" />
-              {isReReviewing
-                ? 'Mengantrekan...'
-                : `Re-Tinjau AI (${Math.min(reviewCount, 50)}${reviewCount > 50 ? `/${reviewCount}` : ''})`}
-            </Button>
-          )}
           <Button type="button" variant="outline" size="sm" onClick={handleRefresh} disabled={isLoading}>
             <RefreshCw data-icon="inline-start" />
             Segarkan
