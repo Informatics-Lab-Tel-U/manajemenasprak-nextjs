@@ -18,6 +18,16 @@ export interface EvidenceLogItem {
   occupantName: string | null;
   occupantKelas: string | null;
   occupantMatkul: string | null;
+  triggerType: string | null;
+  matchedPattern: string | null;
+  reportedDomain: string | null;
+  omniboxText: string | null;
+  reviewStatus: string;
+  aiVerdict: string | null;
+  aiCause: string | null;
+  aiConfidence: number | null;
+  aiReason: string | null;
+  aiSuggestedAction: { action: string; value: string } | null;
   detectedAt: string;
 }
 
@@ -25,6 +35,16 @@ export function mapEvidenceRow(row: Record<string, unknown>): EvidenceLogItem {
   const rawOccupantName = row.occupant_name ?? row.occupantName;
   const rawOccupantKelas = row.occupant_kelas ?? row.occupantKelas;
   const rawOccupantMatkul = row.occupant_matkul ?? row.occupantMatkul;
+  const rawTrigger = row.trigger_type ?? row.triggerType;
+  const rawPattern = row.matched_pattern ?? row.matchedPattern;
+  const rawDomain = row.reported_domain ?? row.reportedDomain;
+  const rawOmnibox = row.omnibox_text ?? row.omniboxText;
+  const rawStatus = row.review_status ?? row.reviewStatus;
+  const rawVerdict = row.ai_verdict ?? row.aiVerdict;
+  const rawCause = row.ai_cause ?? row.aiCause;
+  const rawConf = row.ai_confidence ?? row.aiConfidence;
+  const rawReason = row.ai_reason ?? row.aiReason;
+  const rawSuggested = row.ai_suggested_action ?? row.aiSuggestedAction;
   return {
     id: String(row.id ?? ''),
     deviceId: String(row.device_id ?? row.deviceId ?? ''),
@@ -39,6 +59,19 @@ export function mapEvidenceRow(row: Record<string, unknown>): EvidenceLogItem {
     occupantName: rawOccupantName ? String(rawOccupantName) : null,
     occupantKelas: rawOccupantKelas ? String(rawOccupantKelas) : null,
     occupantMatkul: rawOccupantMatkul ? String(rawOccupantMatkul) : null,
+    triggerType: rawTrigger ? String(rawTrigger) : null,
+    matchedPattern: rawPattern ? String(rawPattern) : null,
+    reportedDomain: rawDomain ? String(rawDomain) : null,
+    omniboxText: rawOmnibox ? String(rawOmnibox) : null,
+    reviewStatus: rawStatus ? String(rawStatus) : 'pending',
+    aiVerdict: rawVerdict ? String(rawVerdict) : null,
+    aiCause: rawCause ? String(rawCause) : null,
+    aiConfidence: typeof rawConf === 'number' ? rawConf : null,
+    aiReason: rawReason ? String(rawReason) : null,
+    aiSuggestedAction:
+      rawSuggested && typeof rawSuggested === 'object'
+        ? (rawSuggested as { action: string; value: string })
+        : null,
     detectedAt: String(row.detected_at ?? row.detectedAt ?? ''),
   };
 }
@@ -50,6 +83,7 @@ interface UseIwanEvidenceRealtimeOptions {
   limit?: number;
   searchQuery?: string;
   markedOnly?: boolean;
+  reviewStatus?: string;
   enabled?: boolean;
   autoFetch?: boolean;
 }
@@ -68,6 +102,7 @@ async function fetchEvidenceRows(
   pageSize: number,
   searchQuery: string,
   markedOnly: boolean,
+  reviewStatus: string,
   signal?: AbortSignal,
 ): Promise<EvidencePageResult> {
   const supabase = createClient();
@@ -84,6 +119,10 @@ async function fetchEvidenceRows(
 
   if (markedOnly) {
     query = query.eq('is_marked', true);
+  }
+
+  if (reviewStatus && reviewStatus !== 'ALL') {
+    query = query.eq('review_status', reviewStatus);
   }
 
   const cleanSearch = searchQuery.trim().slice(0, 100).replace(/[%,]/g, '');
@@ -135,6 +174,7 @@ export function useIwanEvidenceRealtime({
   limit = 50,
   searchQuery = '',
   markedOnly = false,
+  reviewStatus = 'ALL',
   enabled = true,
   autoFetch = false,
 }: UseIwanEvidenceRealtimeOptions = {}) {
@@ -167,6 +207,7 @@ export function useIwanEvidenceRealtime({
           resolvedPageSize,
           searchQuery,
           markedOnly,
+          reviewStatus,
           requestSignal,
         );
         if (!requestSignal.aborted) {
@@ -189,13 +230,13 @@ export function useIwanEvidenceRealtime({
         if (!requestSignal.aborted) setIsLoading(false);
       }
     },
-    [roomId, page, resolvedPageSize, searchQuery, markedOnly],
+    [roomId, page, resolvedPageSize, searchQuery, markedOnly, reviewStatus],
   );
 
   React.useEffect(() => {
     if (!autoFetch) return;
     const controller = new AbortController();
-    fetchEvidenceRows(roomId, page, resolvedPageSize, searchQuery, markedOnly, controller.signal)
+    fetchEvidenceRows(roomId, page, resolvedPageSize, searchQuery, markedOnly, reviewStatus, controller.signal)
       .then(({ items, totalCount: nextCount, totalPages: nextPages }) => {
         if (controller.signal.aborted) return;
         knownIdsRef.current = new Set(items.map((item) => item.id));

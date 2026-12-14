@@ -10,6 +10,7 @@ import {
 } from '@/hooks/useIwanEvidenceRealtime';
 import { fetchIwanData } from '@/lib/iwanPolling';
 import { DEFAULT_FORBIDDEN_PATTERNS, type IwanPolicyState } from '@/lib/iwanPolicy';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -59,11 +60,36 @@ import {
   ImageOff,
   Search,
   Settings2,
+  ShieldAlert,
+  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 
 const TABLE_EDGE_PADDING =
   '[&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4';
+
+const STATUS_LABELS: Record<string, { label: string; className: string }> = {
+  confirmed_cheat: {
+    label: 'Curang',
+    className: 'border-destructive/30 bg-destructive/10 text-destructive',
+  },
+  false_positive: {
+    label: 'False Positive',
+    className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+  },
+  uncertain: {
+    label: 'Perlu Cek',
+    className: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+  },
+  ai_reviewing: {
+    label: 'AI Memeriksa',
+    className: 'border-border bg-muted text-muted-foreground',
+  },
+  pending: {
+    label: 'Menunggu AI',
+    className: 'border-border bg-muted text-muted-foreground',
+  },
+};
 
 interface RoomOption {
   id: string;
@@ -76,6 +102,7 @@ function IwanEvidenceContent() {
 
   const [rooms, setRooms] = React.useState<RoomOption[]>([]);
   const [selectedRoomFilter, setSelectedRoomFilter] = React.useState<string>(initialRoomParam);
+  const [statusFilter, setStatusFilter] = React.useState<string>('ALL');
   const [markedOnly, setMarkedOnly] = React.useState<boolean>(false);
   const [searchQuery, setSearchQuery] = React.useState<string>('');
   const [currentPage, setCurrentPage] = React.useState<number>(1);
@@ -98,6 +125,7 @@ function IwanEvidenceContent() {
     pageSize,
     searchQuery: debouncedSearchQuery,
     markedOnly,
+    reviewStatus: statusFilter,
     enabled: realtimeEnabled,
   });
 
@@ -105,6 +133,7 @@ function IwanEvidenceContent() {
   const [deletingEvidence, setDeletingEvidence] = React.useState<EvidenceLogItem | null>(null);
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [markingIds, setMarkingIds] = React.useState<Set<string>>(() => new Set());
+  const [triagingIds, setTriagingIds] = React.useState<Set<string>>(() => new Set());
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set());
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = React.useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = React.useState(false);
@@ -220,6 +249,40 @@ function IwanEvidenceContent() {
       toast.error(err instanceof Error ? err.message : 'Gagal memperbarui tanda bukti');
     } finally {
       setMarkingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
+    }
+  }
+
+  async function handleTriage(
+    item: EvidenceLogItem,
+    status: 'confirmed_cheat' | 'false_positive',
+  ) {
+    setTriagingIds((prev) => new Set(prev).add(item.id));
+    try {
+      const res = await fetch(`/api/iwan/evidence/${item.id}/triage`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, applyLearning: status === 'false_positive' }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal memperbarui label log');
+      }
+      const updated: EvidenceLogItem = json.data;
+      setLogs((prev) => prev.map((row) => (row.id === item.id ? updated : row)));
+      setSelectedEvidence((prev) => (prev?.id === item.id ? updated : prev));
+      toast.success(
+        status === 'false_positive'
+          ? 'Ditandai False Positive dan aturan pengecualian diperbarui'
+          : 'Dikonfirmasi sebagai kecurangan',
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal memperbarui label log');
+    } finally {
+      setTriagingIds((prev) => {
         const next = new Set(prev);
         next.delete(item.id);
         return next;
@@ -423,6 +486,26 @@ function IwanEvidenceContent() {
             <Bookmark className={markedOnly ? 'mr-1.5 h-4 w-4 fill-current' : 'mr-1.5 h-4 w-4'} />
             Ditandai
           </Button>
+
+          <Select
+            value={statusFilter}
+            onValueChange={(value) => {
+              setStatusFilter(value);
+              setSelectedIds(new Set());
+              setCurrentPage(1);
+            }}
+          >
+            <SelectTrigger className="w-full sm:w-[170px]" aria-label="Filter label AI">
+              <SelectValue placeholder="Semua Label" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">Semua Label</SelectItem>
+              <SelectItem value="pending">Menunggu AI</SelectItem>
+              <SelectItem value="confirmed_cheat">Curang</SelectItem>
+              <SelectItem value="false_positive">False Positive</SelectItem>
+              <SelectItem value="uncertain">Perlu Cek</SelectItem>
+            </SelectContent>
+          </Select>
 
           <Select
             value={selectedRoomFilter}
@@ -632,13 +715,32 @@ function IwanEvidenceContent() {
                       </div>
                     )}
                   </TableCell>
-                  <TableCell className="max-w-[360px]">
+                  <TableCell className="max-w-[380px]">
                     <p
-                      className="truncate text-foreground"
+                      className="truncate font-medium text-foreground"
                       title={item.windowTitle}
                     >
                       {item.windowTitle}
                     </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      {(() => {
+                        const badge = STATUS_LABELS[item.reviewStatus] ?? STATUS_LABELS.pending;
+                        return (
+                          <Badge variant="outline" className={`h-5 px-1.5 text-[11px] font-medium ${badge.className}`}>
+                            {badge.label}
+                            {typeof item.aiConfidence === 'number'
+                              ? ` · ${Math.round(item.aiConfidence * 100)}%`
+                              : ''}
+                          </Badge>
+                        );
+                      })()}
+                      {item.matchedPattern && (
+                        <span className="text-[11px] text-muted-foreground font-mono truncate max-w-[220px]" title={`Pemicu: ${item.matchedPattern} (${item.triggerType || 'window_title'})`}>
+                          {item.matchedPattern}
+                          {item.triggerType ? ` · ${item.triggerType}` : ''}
+                        </span>
+                      )}
+                    </div>
                   </TableCell>
                   <TableCell>
                     <button
@@ -674,6 +776,38 @@ function IwanEvidenceContent() {
                         type="button"
                         variant="outline"
                         size="icon-sm"
+                        title="Tandai False Positive (Aman)"
+                        aria-label={`Tandai false positive ${item.deviceLabel}`}
+                        disabled={triagingIds.has(item.id)}
+                        onClick={() => void handleTriage(item, 'false_positive')}
+                        className={
+                          item.reviewStatus === 'false_positive'
+                            ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            : 'border-muted-foreground/40 text-muted-foreground hover:text-emerald-600'
+                        }
+                      >
+                        <ShieldCheck className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-sm"
+                        title="Konfirmasi Curang"
+                        aria-label={`Konfirmasi curang ${item.deviceLabel}`}
+                        disabled={triagingIds.has(item.id)}
+                        onClick={() => void handleTriage(item, 'confirmed_cheat')}
+                        className={
+                          item.reviewStatus === 'confirmed_cheat'
+                            ? 'border-destructive/60 bg-destructive/15 text-destructive'
+                            : 'border-muted-foreground/40 text-muted-foreground hover:text-destructive'
+                        }
+                      >
+                        <ShieldAlert className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-sm"
                         aria-label={
                           item.isMarked
                             ? `Hapus tanda bukti ${item.deviceLabel}`
@@ -694,11 +828,75 @@ function IwanEvidenceContent() {
                         type="button"
                         variant="outline"
                         size="icon-sm"
+                        title="Tandai False Positive (Aman)"
+                        aria-label={`Tandai false positive ${item.deviceLabel}`}
+                        disabled={triagingIds.has(item.id)}
+                        onClick={() => void handleTriage(item, 'false_positive')}
+                        className={
+                          item.reviewStatus === 'false_positive'
+                            ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            : 'border-muted-foreground/40 text-muted-foreground hover:text-emerald-600'
+                        }
+                      >
+                        <ShieldCheck className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-sm"
+                        title="Konfirmasi Curang"
+                        aria-label={`Konfirmasi curang ${item.deviceLabel}`}
+                        disabled={triagingIds.has(item.id)}
+                        onClick={() => void handleTriage(item, 'confirmed_cheat')}
+                        className={
+                          item.reviewStatus === 'confirmed_cheat'
+                            ? 'border-destructive/60 bg-destructive/15 text-destructive'
+                            : 'border-muted-foreground/40 text-muted-foreground hover:text-destructive'
+                        }
+                      >
+                        <ShieldAlert className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-sm"
                         aria-label={`Lihat bukti ${item.deviceLabel}`}
                         onClick={() => setSelectedEvidence(item)}
                         className="border-muted-foreground/40 dark:border-muted-foreground/40"
                       >
                         <Eye className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-sm"
+                        title="Tandai False Positive (Aman)"
+                        aria-label={`Tandai false positive ${item.deviceLabel}`}
+                        disabled={triagingIds.has(item.id)}
+                        onClick={() => void handleTriage(item, 'false_positive')}
+                        className={
+                          item.reviewStatus === 'false_positive'
+                            ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            : 'border-muted-foreground/40 text-muted-foreground hover:text-emerald-600'
+                        }
+                      >
+                        <ShieldCheck className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-sm"
+                        title="Konfirmasi Curang"
+                        aria-label={`Konfirmasi curang ${item.deviceLabel}`}
+                        disabled={triagingIds.has(item.id)}
+                        onClick={() => void handleTriage(item, 'confirmed_cheat')}
+                        className={
+                          item.reviewStatus === 'confirmed_cheat'
+                            ? 'border-destructive/60 bg-destructive/15 text-destructive'
+                            : 'border-muted-foreground/40 text-muted-foreground hover:text-destructive'
+                        }
+                      >
+                        <ShieldAlert className="h-4 w-4" />
                       </Button>
                       <Button
                         type="button"
@@ -809,6 +1007,19 @@ function IwanEvidenceContent() {
                         .join(' · ')}
                     </div>
                   )}
+                  {(selectedEvidence.matchedPattern || selectedEvidence.aiReason) && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      {selectedEvidence.matchedPattern && (
+                        <span className="font-mono">
+                          Pemicu: {selectedEvidence.matchedPattern}
+                          {selectedEvidence.triggerType ? ` (${selectedEvidence.triggerType})` : ''}
+                        </span>
+                      )}
+                      {selectedEvidence.aiReason && (
+                        <span>· AI: {selectedEvidence.aiReason}</span>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <span className="text-xs text-muted-foreground tabular-nums">
                   {new Date(selectedEvidence.detectedAt).toLocaleString('id-ID', {
@@ -826,6 +1037,26 @@ function IwanEvidenceContent() {
                 />
               </div>
               <DialogFooter className="flex-wrap justify-between gap-2 sm:justify-end">
+                <Button
+                  type="button"
+                  variant={selectedEvidence.reviewStatus === 'false_positive' ? 'default' : 'outline'}
+                  size="sm"
+                  disabled={triagingIds.has(selectedEvidence.id)}
+                  onClick={() => void handleTriage(selectedEvidence, 'false_positive')}
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  False Positive
+                </Button>
+                <Button
+                  type="button"
+                  variant={selectedEvidence.reviewStatus === 'confirmed_cheat' ? 'destructive' : 'outline'}
+                  size="sm"
+                  disabled={triagingIds.has(selectedEvidence.id)}
+                  onClick={() => void handleTriage(selectedEvidence, 'confirmed_cheat')}
+                >
+                  <ShieldAlert className="h-4 w-4" />
+                  Konfirmasi Curang
+                </Button>
                 <Button
                   type="button"
                   variant={selectedEvidence.isMarked ? 'default' : 'outline'}
