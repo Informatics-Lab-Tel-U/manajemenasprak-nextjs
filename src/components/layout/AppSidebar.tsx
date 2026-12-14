@@ -163,8 +163,16 @@ const ALL_NAV_GROUPS: NavGroup[] = [
       { label: 'Ruangan & Sesi', href: '/iwan/rooms', icon: DoorOpen },
       { label: 'Pemetaan PC', href: '/iwan/devices', icon: Laptop },
       { label: 'Log Kecurangan', href: '/iwan/evidence', icon: ShieldAlert },
-      { label: 'Daftar Blokir', href: '/iwan/blocklist', icon: Ban },
-      { label: 'Tinjauan Domain', href: '/iwan/domain-review', icon: Shield },
+      {
+        label: 'Pattern & Blokir',
+        icon: Ban,
+        items: [
+          { label: 'Aturan Manual', href: '/iwan/blocklist?tab=manual' },
+          { label: 'Feed & Bawaan', href: '/iwan/blocklist?tab=feed' },
+          { label: 'Pattern Learning', href: '/iwan/blocklist?tab=learning' },
+          { label: 'Tinjauan Domain', href: '/iwan/domain-review' },
+        ],
+      },
       { label: 'Akses Admin', href: '/iwan/admin-access', icon: KeyRound },
     ],
   },

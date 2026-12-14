@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useIwanPolling } from '@/hooks/useIwanPolling';
 import { fetchIwanData } from '@/lib/iwanPolling';
 import {
@@ -157,6 +158,26 @@ function TablePagination({
 }
 
 type TypeFilter = 'ALL' | 'domain' | 'keyword';
+type BlocklistTab = 'manual' | 'feed' | 'learning';
+
+interface PatternRuleRow {
+  pattern: string;
+  match_mode: 'any' | 'domain_only';
+  hit_count: number;
+  confirmed_count: number;
+  false_positive_count: number;
+  last_hit_at: string | null;
+}
+
+interface PolicyExceptionRow {
+  id: string;
+  exception_type: 'ignore_token' | 'safe_window_title';
+  value: string;
+  source: 'admin' | 'ai_learned';
+  reason: string | null;
+  confidence: number | null;
+  created_at: string;
+}
 
 const DEFAULT_FEED_CONFIG: IwanFeedConfig = {
   enabled: true,
@@ -167,8 +188,32 @@ const DEFAULT_FEED_CONFIG: IwanFeedConfig = {
   domainCount: 0,
 };
 
-export default function IwanBlocklistPage() {
-  const [activeTab, setActiveTab] = React.useState<'manual' | 'feed'>('manual');
+function IwanBlocklistContent() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const tabParam = searchParams.get('tab');
+  const resolvedInitialTab: BlocklistTab =
+    tabParam === 'feed' || tabParam === 'learning' ? tabParam : 'manual';
+
+  const [activeTab, setActiveTab] = React.useState<BlocklistTab>(resolvedInitialTab);
+
+  React.useEffect(() => {
+    if (tabParam === 'manual' || tabParam === 'feed' || tabParam === 'learning') {
+      setActiveTab(tabParam);
+    }
+  }, [tabParam]);
+
+  const handleTabChange = (next: string) => {
+    const tab: BlocklistTab =
+      next === 'feed' || next === 'learning' ? next : 'manual';
+    setActiveTab(tab);
+    router.replace(`/iwan/blocklist?tab=${tab}`, { scroll: false });
+  };
+
+  const [learningRules, setLearningRules] = React.useState<PatternRuleRow[]>([]);
+  const [learningExceptions, setLearningExceptions] = React.useState<PolicyExceptionRow[]>([]);
+  const [isLoadingLearning, setIsLoadingLearning] = React.useState(false);
+  const [removingExceptionId, setRemovingExceptionId] = React.useState<string | null>(null);
   const [patterns, setPatterns] = React.useState<string[]>([]);
   const [feedDomains, setFeedDomains] = React.useState<string[]>([]);
   const [feedConfig, setFeedConfig] = React.useState<IwanFeedConfig>(DEFAULT_FEED_CONFIG);
@@ -220,6 +265,47 @@ export default function IwanBlocklistPage() {
   }, [applyPolicyState]);
 
   useIwanPolling(loadPolicy, 0, 'Gagal memuat daftar blokir hostname');
+
+  const loadLearning = React.useCallback(async () => {
+    setIsLoadingLearning(true);
+    try {
+      const data = await fetchIwanData<{
+        rules: PatternRuleRow[];
+        exceptions: PolicyExceptionRow[];
+      }>('/api/iwan/policy/learning');
+      setLearningRules(Array.isArray(data?.rules) ? data.rules : []);
+      setLearningExceptions(Array.isArray(data?.exceptions) ? data.exceptions : []);
+    } catch {
+      toast.error('Gagal memuat data pattern learning');
+    } finally {
+      setIsLoadingLearning(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (activeTab === 'learning') {
+      void loadLearning();
+    }
+  }, [activeTab, loadLearning]);
+
+  async function handleRemoveException(id: string) {
+    setRemovingExceptionId(id);
+    try {
+      const res = await fetch(`/api/iwan/policy/learning/exceptions/${id}`, {
+        method: 'DELETE',
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal menghapus pengecualian');
+      }
+      setLearningExceptions((prev) => prev.filter((item) => item.id !== id));
+      toast.success('Pengecualian dihapus dan disinkronkan ke agent');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menghapus pengecualian');
+    } finally {
+      setRemovingExceptionId(null);
+    }
+  }
 
   const handleRefresh = React.useCallback(async () => {
     setIsLoading(true);
@@ -565,10 +651,13 @@ export default function IwanBlocklistPage() {
         </div>
       )}
 
-      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'manual' | 'feed')} className="space-y-4">
+      <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
         <TabsList>
           <TabsTrigger value="manual">Aturan Manual ({patterns.length})</TabsTrigger>
           <TabsTrigger value="feed">Feed &amp; Bawaan ({feedDomains.length})</TabsTrigger>
+          <TabsTrigger value="learning">
+            Pattern Learning ({learningExceptions.length + learningRules.length})
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="manual" className="space-y-4">
@@ -898,6 +987,155 @@ export default function IwanBlocklistPage() {
             onPageSizeChange={setFeedPageSize}
           />
         </TabsContent>
+
+        <TabsContent value="learning" className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-medium text-foreground">Pengecualian Terpelajari</h2>
+              <p className="text-xs text-muted-foreground">
+                Token atau judul jendela aman yang ditambahkan oleh AI atau admin agar tidak memicu false positive.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isLoadingLearning}
+              onClick={() => void loadLearning()}
+            >
+              <RefreshCw data-icon="inline-start" className={isLoadingLearning ? 'animate-spin' : ''} />
+              Muat Ulang
+            </Button>
+          </div>
+
+          <div className="overflow-hidden rounded-md border">
+            <Table className={`2xl:text-base ${TABLE_EDGE_PADDING}`}>
+              <TableHeader className="bg-muted">
+                <TableRow>
+                  <TableHead className="w-[150px]">Tipe</TableHead>
+                  <TableHead>Nilai</TableHead>
+                  <TableHead className="w-[120px]">Sumber</TableHead>
+                  <TableHead>Alasan</TableHead>
+                  <TableHead className="w-[80px] text-right">Aksi</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoadingLearning && learningExceptions.length === 0 ? (
+                  Array.from({ length: 3 }).map((_, i) => (
+                    <TableRow key={i}>
+                      {Array.from({ length: 5 }).map((__, j) => (
+                        <TableCell key={j}>
+                          <Skeleton className="h-5 w-full" />
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))
+                ) : learningExceptions.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="h-28 text-center text-muted-foreground">
+                      Belum ada pengecualian terpelajari.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  learningExceptions.map((ex) => (
+                    <TableRow key={ex.id}>
+                      <TableCell>
+                        <Badge variant="outline">
+                          {ex.exception_type === 'ignore_token' ? 'Token Diabaikan' : 'Judul Aman'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs text-foreground break-all">
+                        {ex.value}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={ex.source === 'ai_learned' ? 'secondary' : 'outline'}>
+                          {ex.source === 'ai_learned' ? 'AI' : 'Admin'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground max-w-[320px] truncate" title={ex.reason ?? ''}>
+                        {ex.reason || '—'}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon-sm"
+                          disabled={removingExceptionId === ex.id}
+                          aria-label={`Hapus pengecualian ${ex.value}`}
+                          onClick={() => void handleRemoveException(ex.id)}
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          <div>
+            <h2 className="text-sm font-medium text-foreground">Statistik &amp; Mode Pattern</h2>
+            <p className="text-xs text-muted-foreground">
+              Domain yang sering memicu false positive otomatis diturunkan ke mode{' '}
+              <span className="font-mono">domain_only</span>.
+            </p>
+          </div>
+
+          <div className="overflow-hidden rounded-md border">
+            <Table className={`2xl:text-base ${TABLE_EDGE_PADDING}`}>
+              <TableHeader className="bg-muted">
+                <TableRow>
+                  <TableHead>Pattern</TableHead>
+                  <TableHead className="w-[140px]">Mode</TableHead>
+                  <TableHead className="w-[90px] text-right">Hit</TableHead>
+                  <TableHead className="w-[110px] text-right">Dilarang</TableHead>
+                  <TableHead className="w-[130px] text-right">False Positive</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoadingLearning && learningRules.length === 0 ? (
+                  Array.from({ length: 3 }).map((_, i) => (
+                    <TableRow key={i}>
+                      {Array.from({ length: 5 }).map((__, j) => (
+                        <TableCell key={j}>
+                          <Skeleton className="h-5 w-full" />
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))
+                ) : learningRules.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="h-28 text-center text-muted-foreground">
+                      Belum ada statistik pattern tercatat.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  learningRules.map((rule) => (
+                    <TableRow key={rule.pattern}>
+                      <TableCell className="font-mono text-xs text-foreground">
+                        {rule.pattern}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={rule.match_mode === 'domain_only' ? 'secondary' : 'outline'}>
+                          {rule.match_mode === 'domain_only' ? 'domain_only' : 'any'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{rule.hit_count}</TableCell>
+                      <TableCell className="text-right tabular-nums text-destructive">
+                        {rule.confirmed_count}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-emerald-600 dark:text-emerald-400">
+                        {rule.false_positive_count}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </TabsContent>
       </Tabs>
 
       {/* Dialog Tambah Aturan */}
@@ -1101,5 +1339,21 @@ export default function IwanBlocklistPage() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+export default function IwanBlocklistPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
+          <div className="h-36 flex items-center justify-center text-sm text-muted-foreground">
+            Memuat daftar blokir...
+          </div>
+        </div>
+      }
+    >
+      <IwanBlocklistContent />
+    </React.Suspense>
   );
 }
