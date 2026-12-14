@@ -15,10 +15,16 @@ export interface EvidenceLogItem {
   screenshotUrl: string;
   screenshotStoragePath: string;
   isMarked: boolean;
+  occupantName: string | null;
+  occupantKelas: string | null;
+  occupantMatkul: string | null;
   detectedAt: string;
 }
 
 export function mapEvidenceRow(row: Record<string, unknown>): EvidenceLogItem {
+  const rawOccupantName = row.occupant_name ?? row.occupantName;
+  const rawOccupantKelas = row.occupant_kelas ?? row.occupantKelas;
+  const rawOccupantMatkul = row.occupant_matkul ?? row.occupantMatkul;
   return {
     id: String(row.id ?? ''),
     deviceId: String(row.device_id ?? row.deviceId ?? ''),
@@ -30,6 +36,9 @@ export function mapEvidenceRow(row: Record<string, unknown>): EvidenceLogItem {
     screenshotUrl: String(row.screenshot_url ?? row.screenshotUrl ?? ''),
     screenshotStoragePath: String(row.screenshot_storage_path ?? row.screenshotStoragePath ?? ''),
     isMarked: Boolean(row.is_marked ?? row.isMarked ?? false),
+    occupantName: rawOccupantName ? String(rawOccupantName) : null,
+    occupantKelas: rawOccupantKelas ? String(rawOccupantKelas) : null,
+    occupantMatkul: rawOccupantMatkul ? String(rawOccupantMatkul) : null,
     detectedAt: String(row.detected_at ?? row.detectedAt ?? ''),
   };
 }
@@ -83,6 +92,7 @@ async function fetchEvidenceRows(
       `device_label.ilike.*${cleanSearch}*`,
       `room_name.ilike.*${cleanSearch}*`,
       `window_title.ilike.*${cleanSearch}*`,
+      `occupant_name.ilike.*${cleanSearch}*`,
     ];
     if (/^\d+$/.test(cleanSearch)) {
       searchParts.push(`seat_number.eq.${cleanSearch}`);

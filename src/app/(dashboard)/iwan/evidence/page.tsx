@@ -541,7 +541,7 @@ function IwanEvidenceContent() {
                 <TableHead className="w-[140px]">
                   Ruangan
                 </TableHead>
-                <TableHead className="w-[150px]">PC</TableHead>
+                <TableHead className="w-[200px]">PC / Praktikan</TableHead>
                 <TableHead>Judul Jendela Terdeteksi</TableHead>
                 <TableHead className="w-[140px]">Bukti Layar</TableHead>
                 <TableHead className="w-[175px] text-right">Aksi</TableHead>
@@ -617,8 +617,20 @@ function IwanEvidenceContent() {
                   <TableCell>
                     {item.roomName}
                   </TableCell>
-                  <TableCell className="font-medium tabular-nums">
-                    PC {item.seatNumber}
+                  <TableCell className="tabular-nums">
+                    <div className="font-medium text-foreground">
+                      PC {item.seatNumber}
+                    </div>
+                    {item.occupantName ? (
+                      <div className="text-xs text-muted-foreground truncate max-w-[180px]" title={item.occupantName}>
+                        {item.occupantName}
+                        {item.occupantKelas ? ` · ${item.occupantKelas}` : ''}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-muted-foreground/70">
+                        Penghuni tidak terdata
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="max-w-[360px]">
                     <p
@@ -782,12 +794,22 @@ function IwanEvidenceContent() {
             <DialogTitle>
               Bukti Kecurangan · {selectedEvidence?.roomName} · PC{' '}
               {selectedEvidence ? String(selectedEvidence.seatNumber) : ''}
+              {selectedEvidence?.occupantName ? ` · ${selectedEvidence.occupantName}` : ''}
             </DialogTitle>
           </DialogHeader>
           {selectedEvidence && (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
-                <span className="font-medium">{selectedEvidence.windowTitle}</span>
+                <div className="min-w-0">
+                  <span className="font-medium">{selectedEvidence.windowTitle}</span>
+                  {(selectedEvidence.occupantName || selectedEvidence.occupantMatkul || selectedEvidence.occupantKelas) && (
+                    <div className="text-xs text-muted-foreground mt-0.5">
+                      {[selectedEvidence.occupantName, selectedEvidence.occupantMatkul, selectedEvidence.occupantKelas]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  )}
+                </div>
                 <span className="text-xs text-muted-foreground tabular-nums">
                   {new Date(selectedEvidence.detectedAt).toLocaleString('id-ID', {
                     dateStyle: 'medium',
