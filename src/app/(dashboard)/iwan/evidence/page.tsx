@@ -934,54 +934,71 @@ function IwanEvidenceContent() {
           if (!open) setSelectedEvidence(null);
         }}
       >
-        <DialogContent className="w-[95vw] max-w-[95vw] sm:max-w-[95vw] max-h-[95vh] overflow-y-auto">
+        <DialogContent className="grid max-h-[95vh] w-[95vw] max-w-[95vw] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-[95vw]">
           <DialogHeader>
-            <DialogTitle>
+            <DialogTitle className="tabular-nums">
               Bukti Kecurangan · {selectedEvidence?.roomName} · PC{' '}
               {selectedEvidence ? String(selectedEvidence.seatNumber) : ''}
-              {selectedEvidence?.occupantName ? ` · ${selectedEvidence.occupantName}` : ''}
             </DialogTitle>
           </DialogHeader>
           {selectedEvidence && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
-                <div className="min-w-0">
-                  <span className="font-medium">{selectedEvidence.windowTitle}</span>
-                  {(selectedEvidence.occupantName || selectedEvidence.occupantMatkul || selectedEvidence.occupantKelas) && (
-                    <div className="text-xs text-muted-foreground mt-0.5">
-                      {[selectedEvidence.occupantName, selectedEvidence.occupantMatkul, selectedEvidence.occupantKelas]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </div>
-                  )}
-                  {(selectedEvidence.matchedPattern || selectedEvidence.aiReason) && (
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      {selectedEvidence.matchedPattern && (
-                        <span className="font-mono">
-                          Pemicu: {selectedEvidence.matchedPattern}
-                          {selectedEvidence.triggerType ? ` (${selectedEvidence.triggerType})` : ''}
-                        </span>
-                      )}
-                      {selectedEvidence.aiReason && (
-                        <span>· AI: {selectedEvidence.aiReason}</span>
-                      )}
-                    </div>
-                  )}
+            <>
+              <div className="min-h-0 space-y-4 overflow-y-auto scrollbar-thin pr-1">
+                <div className="rounded-md border border-border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="text-xs font-medium text-muted-foreground">Jendela</TableHead>
+                        <TableHead className="text-xs font-medium text-muted-foreground">Mahasiswa</TableHead>
+                        <TableHead className="text-xs font-medium text-muted-foreground">Pemicu</TableHead>
+                        <TableHead className="text-xs font-medium text-muted-foreground">Analisis AI</TableHead>
+                        <TableHead className="text-right text-xs font-medium text-muted-foreground">Waktu</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      <TableRow className="hover:bg-transparent">
+                        <TableCell className="max-w-[340px] align-top text-sm whitespace-normal break-words">
+                          {selectedEvidence.windowTitle}
+                        </TableCell>
+                        <TableCell className="align-top text-sm whitespace-normal">
+                          <div>{selectedEvidence.occupantName || '-'}</div>
+                          {(selectedEvidence.occupantMatkul || selectedEvidence.occupantKelas) && (
+                            <div className="text-xs text-muted-foreground">
+                              {[selectedEvidence.occupantMatkul, selectedEvidence.occupantKelas]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className="align-top text-sm whitespace-normal">
+                          <div>{selectedEvidence.matchedPattern || '-'}</div>
+                          {selectedEvidence.triggerType && (
+                            <div className="text-xs text-muted-foreground">
+                              {selectedEvidence.triggerType}
+                            </div>
+                          )}
+                        </TableCell>
+                        <TableCell className="max-w-[340px] align-top text-sm text-muted-foreground whitespace-normal break-words">
+                          {selectedEvidence.aiReason || '-'}
+                        </TableCell>
+                        <TableCell className="align-top text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap">
+                          {new Date(selectedEvidence.detectedAt).toLocaleString('id-ID', {
+                            dateStyle: 'medium',
+                            timeStyle: 'medium',
+                          })}
+                        </TableCell>
+                      </TableRow>
+                    </TableBody>
+                  </Table>
                 </div>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {new Date(selectedEvidence.detectedAt).toLocaleString('id-ID', {
-                    dateStyle: 'medium',
-                    timeStyle: 'medium',
-                  })}
-                </span>
-              </div>
-              <div className="overflow-hidden rounded-md border bg-muted/20">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={selectedEvidence.screenshotUrl}
-                  alt={`Bukti layar penuh ${selectedEvidence.deviceLabel}`}
-                  className="max-h-[78vh] w-full object-contain"
-                />
+                <div className="overflow-hidden rounded-md border">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={selectedEvidence.screenshotUrl}
+                    alt={`Bukti layar penuh ${selectedEvidence.deviceLabel}`}
+                    className="max-h-[70vh] w-full object-contain"
+                  />
+                </div>
               </div>
               <DialogFooter className="flex-wrap justify-between gap-2 sm:justify-end">
                 <Button
@@ -1046,7 +1063,7 @@ function IwanEvidenceContent() {
                   Tutup
                 </Button>
               </DialogFooter>
-            </div>
+            </>
           )}
         </DialogContent>
       </Dialog>

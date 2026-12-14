@@ -11,6 +11,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import {
   Card,
   CardAction,
   CardContent,
@@ -817,32 +825,47 @@ export default function IwanRoomsPage() {
           if (!open) setSelectedEvidence(null);
         }}
       >
-        <DialogContent className="max-w-4xl">
+        <DialogContent className="grid max-h-[95vh] w-[95vw] max-w-[95vw] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-[95vw]">
           <DialogHeader>
-            <DialogTitle>
-              Bukti Kecurangan · {selectedEvidence?.roomName} (Kursi{' '}
-              {selectedEvidence ? String(selectedEvidence.seatNumber).padStart(2, '0') : ''} ·{' '}
-              {selectedEvidence?.deviceLabel})
+            <DialogTitle className="tabular-nums">
+              Bukti Kecurangan · {selectedEvidence?.roomName} · PC{' '}
+              {selectedEvidence ? String(selectedEvidence.seatNumber) : ''}
             </DialogTitle>
           </DialogHeader>
           {selectedEvidence && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
-                <span className="font-medium">{selectedEvidence.windowTitle}</span>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {new Date(selectedEvidence.detectedAt).toLocaleString('id-ID', {
-                    dateStyle: 'medium',
-                    timeStyle: 'medium',
-                  })}
-                </span>
-              </div>
-              <div className="overflow-hidden rounded-md border bg-black/5">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={selectedEvidence.screenshotUrl}
-                  alt={`Bukti layar ${selectedEvidence.deviceLabel}`}
-                  className="max-h-[70vh] w-full object-contain"
-                />
+            <>
+              <div className="min-h-0 space-y-4 overflow-y-auto scrollbar-thin pr-1">
+                <div className="rounded-md border border-border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="text-xs font-medium text-muted-foreground">Jendela</TableHead>
+                        <TableHead className="text-right text-xs font-medium text-muted-foreground">Waktu</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      <TableRow className="hover:bg-transparent">
+                        <TableCell className="align-top text-sm whitespace-normal break-words">
+                          {selectedEvidence.windowTitle}
+                        </TableCell>
+                        <TableCell className="align-top text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap">
+                          {new Date(selectedEvidence.detectedAt).toLocaleString('id-ID', {
+                            dateStyle: 'medium',
+                            timeStyle: 'medium',
+                          })}
+                        </TableCell>
+                      </TableRow>
+                    </TableBody>
+                  </Table>
+                </div>
+                <div className="overflow-hidden rounded-md border border-border">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={selectedEvidence.screenshotUrl}
+                    alt={`Bukti layar ${selectedEvidence.deviceLabel}`}
+                    className="max-h-[70vh] w-full object-contain"
+                  />
+                </div>
               </div>
               <DialogFooter className="gap-2">
                 <Button
@@ -859,7 +882,7 @@ export default function IwanRoomsPage() {
                   Tutup
                 </Button>
               </DialogFooter>
-            </div>
+            </>
           )}
         </DialogContent>
       </Dialog>
