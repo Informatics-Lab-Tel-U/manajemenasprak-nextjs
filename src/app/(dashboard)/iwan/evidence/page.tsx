@@ -70,7 +70,7 @@ const TABLE_EDGE_PADDING =
 
 const STATUS_LABELS: Record<string, { label: string; className: string }> = {
   confirmed_cheat: {
-    label: 'Curang',
+    label: 'Dilarang',
     className: 'border-destructive/30 bg-destructive/10 text-destructive',
   },
   false_positive: {
@@ -82,11 +82,11 @@ const STATUS_LABELS: Record<string, { label: string; className: string }> = {
     className: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
   },
   ai_reviewing: {
-    label: 'AI Memeriksa',
+    label: 'Menganalisis',
     className: 'border-border bg-muted text-muted-foreground',
   },
   pending: {
-    label: 'Menunggu AI',
+    label: 'Menganalisis',
     className: 'border-border bg-muted text-muted-foreground',
   },
 };
@@ -277,7 +277,7 @@ function IwanEvidenceContent() {
       toast.success(
         status === 'false_positive'
           ? 'Ditandai False Positive dan aturan pengecualian diperbarui'
-          : 'Dikonfirmasi sebagai kecurangan',
+          : 'Dikonfirmasi sebagai pelanggaran (Dilarang)',
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Gagal memperbarui label log');
@@ -500,8 +500,8 @@ function IwanEvidenceContent() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">Semua Label</SelectItem>
-              <SelectItem value="pending">Menunggu AI</SelectItem>
-              <SelectItem value="confirmed_cheat">Curang</SelectItem>
+              <SelectItem value="pending">Menganalisis</SelectItem>
+              <SelectItem value="confirmed_cheat">Dilarang</SelectItem>
               <SelectItem value="false_positive">False Positive</SelectItem>
               <SelectItem value="uncertain">Perlu Cek</SelectItem>
             </SelectContent>
@@ -792,8 +792,8 @@ function IwanEvidenceContent() {
                         type="button"
                         variant="outline"
                         size="icon-sm"
-                        title="Konfirmasi Curang"
-                        aria-label={`Konfirmasi curang ${item.deviceLabel}`}
+                        title="Tandai Dilarang"
+                        aria-label={`Tandai dilarang ${item.deviceLabel}`}
                         disabled={triagingIds.has(item.id)}
                         onClick={() => void handleTriage(item, 'confirmed_cheat')}
                         className={
@@ -844,8 +844,8 @@ function IwanEvidenceContent() {
                         type="button"
                         variant="outline"
                         size="icon-sm"
-                        title="Konfirmasi Curang"
-                        aria-label={`Konfirmasi curang ${item.deviceLabel}`}
+                        title="Tandai Dilarang"
+                        aria-label={`Tandai dilarang ${item.deviceLabel}`}
                         disabled={triagingIds.has(item.id)}
                         onClick={() => void handleTriage(item, 'confirmed_cheat')}
                         className={
@@ -886,8 +886,8 @@ function IwanEvidenceContent() {
                         type="button"
                         variant="outline"
                         size="icon-sm"
-                        title="Konfirmasi Curang"
-                        aria-label={`Konfirmasi curang ${item.deviceLabel}`}
+                        title="Tandai Dilarang"
+                        aria-label={`Tandai dilarang ${item.deviceLabel}`}
                         disabled={triagingIds.has(item.id)}
                         onClick={() => void handleTriage(item, 'confirmed_cheat')}
                         className={
@@ -1055,7 +1055,7 @@ function IwanEvidenceContent() {
                   onClick={() => void handleTriage(selectedEvidence, 'confirmed_cheat')}
                 >
                   <ShieldAlert className="h-4 w-4" />
-                  Konfirmasi Curang
+                  Dilarang
                 </Button>
                 <Button
                   type="button"
