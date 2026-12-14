@@ -14,8 +14,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
 import {
   Table,
   TableBody,
@@ -69,7 +67,6 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 
@@ -115,7 +112,6 @@ function IwanEvidenceContent() {
   const [searchQuery, setSearchQuery] = React.useState<string>('');
   const [currentPage, setCurrentPage] = React.useState<number>(1);
   const [pageSize, setPageSize] = React.useState<number>(10);
-  const [realtimeEnabled, setRealtimeEnabled] = React.useState(true);
   const [debouncedSearchQuery, setDebouncedSearchQuery] = React.useState<string>('');
 
   const {
@@ -134,7 +130,7 @@ function IwanEvidenceContent() {
     searchQuery: debouncedSearchQuery,
     markedOnly,
     reviewStatus: statusFilter,
-    enabled: realtimeEnabled,
+    enabled: true,
   });
 
   const [selectedEvidence, setSelectedEvidence] = React.useState<EvidenceLogItem | null>(null);
@@ -460,33 +456,22 @@ function IwanEvidenceContent() {
   }, [currentPage, totalPages]);
 
   return (
-    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-5">
       {/* Header */}
-      <div className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+      <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">Log Kecurangan</h1>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2">
-            <Switch
-              id="auto-refresh-evidence"
-              checked={realtimeEnabled}
-              onCheckedChange={setRealtimeEnabled}
-            />
-            <Label htmlFor="auto-refresh-evidence" className="text-sm font-normal">
-              Live
-            </Label>
-          </div>
-
-          <div className="inline-flex items-center gap-2 rounded-md border border-border px-2.5 py-1.5 text-xs text-muted-foreground">
-            <AiPixelGrid active={aiActiveCount > 0} pending={aiPendingCount > 0} />
-            <span className="tabular-nums">
-              {aiActiveCount > 0
-                ? `AI Menganalisis (${aiActiveCount})`
-                : aiPendingCount > 0
-                  ? `Antrean AI (${aiPendingCount})`
-                  : 'AI Idle'}
-            </span>
-          </div>
+          {(aiActiveCount > 0 || aiPendingCount > 0) && (
+            <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+              <AiPixelGrid active={aiActiveCount > 0} pending={aiPendingCount > 0} />
+              <span className="tabular-nums">
+                {aiActiveCount > 0
+                  ? `Menganalisis (${aiActiveCount})`
+                  : `Antrean (${aiPendingCount})`}
+              </span>
+            </div>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -494,18 +479,18 @@ function IwanEvidenceContent() {
             onClick={() => setIsAiValidateAllOpen(true)}
             disabled={isLoading || isAiValidatingAll || totalCount === 0}
           >
-            <Sparkles className="mr-1.5 h-4 w-4" />
-            Validasi AI Semua
+            <ShieldCheck className="mr-1.5 h-4 w-4" />
+            Validasi AI
           </Button>
         </div>
       </div>
 
       {/* Filter Bar */}
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative w-full sm:max-w-sm">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Cari label PC, nomor kursi, judul jendela..."
+            placeholder="Cari PC, kursi, atau jendela"
             value={searchQuery}
             onChange={(e) => {
               setSearchQuery(e.target.value);
@@ -519,7 +504,6 @@ function IwanEvidenceContent() {
           <Button
             type="button"
             variant={markedOnly ? 'default' : 'outline'}
-            size="sm"
             aria-pressed={markedOnly}
             onClick={() => {
               setMarkedOnly((prev) => !prev);
@@ -539,7 +523,7 @@ function IwanEvidenceContent() {
               setCurrentPage(1);
             }}
           >
-            <SelectTrigger className="w-full sm:w-[170px]" aria-label="Filter label AI">
+            <SelectTrigger className="w-full sm:w-[160px]" aria-label="Filter label AI">
               <SelectValue placeholder="Semua Label" />
             </SelectTrigger>
             <SelectContent>
@@ -560,7 +544,7 @@ function IwanEvidenceContent() {
               setCurrentPage(1);
             }}
           >
-            <SelectTrigger className="w-full sm:w-[200px]" aria-label="Filter ruangan laboratorium">
+            <SelectTrigger className="w-full sm:w-[180px]" aria-label="Filter ruangan laboratorium">
               <SelectValue placeholder="Pilih Ruangan" />
             </SelectTrigger>
             <SelectContent>
@@ -577,7 +561,6 @@ function IwanEvidenceContent() {
             <Button
               type="button"
               variant="outline"
-              size="sm"
               onClick={() => setIsRoomDeleteOpen(true)}
               disabled={isLoading || isRoomDeleting || !logs.some((l) => l.roomId === selectedRoomFilter)}
               className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
