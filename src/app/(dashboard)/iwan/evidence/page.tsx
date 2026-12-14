@@ -9,7 +9,7 @@ import {
   type EvidenceLogItem,
 } from '@/hooks/useIwanEvidenceRealtime';
 import { fetchIwanData } from '@/lib/iwanPolling';
-import { DEFAULT_FORBIDDEN_PATTERNS, type IwanPolicyState } from '@/lib/iwanPolicy';
+import { AiPixelGrid } from '@/components/iwan/AiPixelGrid';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -67,7 +67,6 @@ import {
   ImageOff,
   MoreVertical,
   Search,
-  Settings2,
   ShieldAlert,
   ShieldCheck,
   Trash2,
@@ -149,30 +148,18 @@ function IwanEvidenceContent() {
   const [isRoomDeleting, setIsRoomDeleting] = React.useState(false);
   const [failedThumbnails, setFailedThumbnails] = React.useState<Set<string>>(() => new Set());
 
-  const [blocklistCount, setBlocklistCount] = React.useState<number>(
-    DEFAULT_FORBIDDEN_PATTERNS.length,
-  );
-
   const loadRoomOptions = React.useCallback(async (signal?: AbortSignal) => {
     const data = await fetchIwanData<RoomOption[]>('/api/iwan/rooms?view=options', signal);
     if (!signal?.aborted) setRooms(data);
   }, []);
 
-  const loadPolicy = React.useCallback(async (signal?: AbortSignal) => {
-    const data = await fetchIwanData<IwanPolicyState>('/api/iwan/policy', signal);
-    if (!signal?.aborted && Array.isArray(data?.forbiddenPatterns)) {
-      const feedCount = Array.isArray(data.feedDomains) ? data.feedDomains.length : 0;
-      setBlocklistCount(data.forbiddenPatterns.length + feedCount);
-    }
-  }, []);
-
   const fetchData = React.useCallback(async () => {
     try {
-      await Promise.all([loadEvidenceLogs(), loadRoomOptions(), loadPolicy()]);
+      await Promise.all([loadEvidenceLogs(), loadRoomOptions()]);
     } catch {
       toast.error('Gagal memuat log kecurangan');
     }
-  }, [loadEvidenceLogs, loadRoomOptions, loadPolicy]);
+  }, [loadEvidenceLogs, loadRoomOptions]);
 
   const pollLogs = React.useCallback(
     (signal: AbortSignal) => loadEvidenceLogs(signal),
@@ -181,7 +168,15 @@ function IwanEvidenceContent() {
 
   useIwanPolling(pollLogs, 0, 'Gagal memuat log kecurangan');
   useIwanPolling(loadRoomOptions, 0, 'Gagal memuat daftar ruangan');
-  useIwanPolling(loadPolicy, 0, 'Gagal memuat daftar kata kunci kecurangan');
+
+  const aiActiveCount = React.useMemo(
+    () => logs.filter((l) => l.reviewStatus === 'ai_reviewing').length,
+    [logs],
+  );
+  const aiPendingCount = React.useMemo(
+    () => logs.filter((l) => l.reviewStatus === 'pending').length,
+    [logs],
+  );
 
   async function handleConfirmDelete() {
     if (!deletingEvidence) return;
@@ -455,12 +450,16 @@ function IwanEvidenceContent() {
             </Label>
           </div>
 
-          <Button asChild variant="outline" size="sm">
-            <Link href="/iwan/blocklist">
-              <Settings2 data-icon="inline-start" />
-              Daftar Blokir ({blocklistCount})
-            </Link>
-          </Button>
+          <div className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground">
+            <AiPixelGrid active={aiActiveCount > 0} pending={aiPendingCount > 0} />
+            <span className="tabular-nums">
+              {aiActiveCount > 0
+                ? `AI Menganalisis (${aiActiveCount})`
+                : aiPendingCount > 0
+                  ? `Antrean AI (${aiPendingCount})`
+                  : 'AI Idle'}
+            </span>
+          </div>
         </div>
       </div>
 
