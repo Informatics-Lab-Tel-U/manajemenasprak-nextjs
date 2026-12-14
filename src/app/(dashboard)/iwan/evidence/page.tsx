@@ -477,7 +477,7 @@ function IwanEvidenceContent() {
             </Label>
           </div>
 
-          <div className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground">
+          <div className="inline-flex items-center gap-2 rounded-md border border-border px-2.5 py-1.5 text-xs text-muted-foreground">
             <AiPixelGrid active={aiActiveCount > 0} pending={aiPendingCount > 0} />
             <span className="tabular-nums">
               {aiActiveCount > 0
