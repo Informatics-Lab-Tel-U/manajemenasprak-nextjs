@@ -69,6 +69,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 
@@ -146,6 +147,8 @@ function IwanEvidenceContent() {
   const [isBulkDeleting, setIsBulkDeleting] = React.useState(false);
   const [isRoomDeleteOpen, setIsRoomDeleteOpen] = React.useState(false);
   const [isRoomDeleting, setIsRoomDeleting] = React.useState(false);
+  const [isAiValidateAllOpen, setIsAiValidateAllOpen] = React.useState(false);
+  const [isAiValidatingAll, setIsAiValidatingAll] = React.useState(false);
   const [failedThumbnails, setFailedThumbnails] = React.useState<Set<string>>(() => new Set());
 
   const loadRoomOptions = React.useCallback(async (signal?: AbortSignal) => {
@@ -177,6 +180,30 @@ function IwanEvidenceContent() {
     () => logs.filter((l) => l.reviewStatus === 'pending').length,
     [logs],
   );
+
+  async function handleConfirmAiValidateAll() {
+    setIsAiValidatingAll(true);
+    try {
+      const res = await fetch('/api/iwan/evidence/ai-validate-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomId: selectedRoomFilter !== 'ALL' ? selectedRoomFilter : undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.error || 'Gagal mengantrekan validasi AI');
+      }
+      setIsAiValidateAllOpen(false);
+      await loadEvidenceLogs();
+      toast.success(`${json.queuedCount ?? 0} log dimasukkan ke antrean validasi AI`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengantrekan validasi AI');
+    } finally {
+      setIsAiValidatingAll(false);
+    }
+  }
 
   async function handleConfirmDelete() {
     if (!deletingEvidence) return;
@@ -460,6 +487,16 @@ function IwanEvidenceContent() {
                   : 'AI Idle'}
             </span>
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setIsAiValidateAllOpen(true)}
+            disabled={isLoading || isAiValidatingAll || totalCount === 0}
+          >
+            <Sparkles className="mr-1.5 h-4 w-4" />
+            Validasi AI Semua
+          </Button>
         </div>
       </div>
 
@@ -1111,6 +1148,44 @@ function IwanEvidenceContent() {
               variant="destructive"
             >
               {isRoomDeleting ? 'Menghapus...' : 'Hapus Log Ruangan'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* AlertDialog Konfirmasi Validasi AI Semua Log */}
+      <AlertDialog
+        open={isAiValidateAllOpen}
+        onOpenChange={(open) => {
+          if (!isAiValidatingAll) setIsAiValidateAllOpen(open);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Validasi {selectedRoomFilter !== 'ALL' ? `Log Ruangan ${selectedRoomName}` : 'Semua Log'} dengan AI?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Seluruh log kecurangan
+              {selectedRoomFilter !== 'ALL' ? (
+                <>
+                  {' '}
+                  di ruangan <strong>{selectedRoomName}</strong>
+                </>
+              ) : (
+                ''
+              )}{' '}
+              akan dimasukkan ulang ke antrean AI (<em>Menganalisis</em>) untuk diklasifikasikan
+              ulang menggunakan model vision dan knowledge base terbaru.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isAiValidatingAll}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isAiValidatingAll}
+              onClick={handleConfirmAiValidateAll}
+            >
+              {isAiValidatingAll ? 'Mengantrekan...' : 'Ya, Validasi Semua'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
