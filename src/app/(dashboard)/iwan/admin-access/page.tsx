@@ -218,7 +218,7 @@ export default function IwanAdminAccessPage() {
     if (!deletingToken) return;
     setIsSubmitting(true);
     try {
-      const res = await fetch(`/api/iwan/admin-tokens/${deletingToken.id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/iwan/admin-tokens/${deletingToken.id}/revoke`, { method: 'POST' });
       const json = await res.json();
       if (json.ok) {
         toast.success(`Akses admin ${deletingToken.label} berhasil dicabut`);

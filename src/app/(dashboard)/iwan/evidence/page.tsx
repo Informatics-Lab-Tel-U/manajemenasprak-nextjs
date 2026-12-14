@@ -662,7 +662,7 @@ function IwanEvidenceContent() {
               {paginatedLogs.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} className="h-40 text-center">
-                  {searchQuery.trim() || selectedRoomFilter !== 'ALL' || markedOnly ? (
+                  {searchQuery.trim() || selectedRoomFilter !== 'ALL' || markedOnly || statusFilter !== 'ALL' ? (
                     <div className="mx-auto flex max-w-md flex-col items-center gap-2 py-4">
                       <p className="text-sm font-medium">
                         Tidak ada log kecurangan yang sesuai dengan filter saat ini.
@@ -679,6 +679,7 @@ function IwanEvidenceContent() {
                           setSearchQuery('');
                           setSelectedRoomFilter('ALL');
                           setMarkedOnly(false);
+                          setStatusFilter('ALL');
                           setCurrentPage(1);
                         }}
                       >

@@ -123,6 +123,8 @@ async function fetchEvidenceRows(
 
   if (reviewStatus === 'ACTIVE') {
     query = query.in('review_status', ['confirmed_cheat', 'uncertain', 'pending', 'ai_reviewing']);
+  } else if (reviewStatus === 'pending') {
+    query = query.in('review_status', ['pending', 'ai_reviewing']);
   } else if (reviewStatus && reviewStatus !== 'ALL') {
     query = query.eq('review_status', reviewStatus);
   }
@@ -160,6 +162,7 @@ async function fetchEvidenceRows(
   });
   if (roomId !== 'ALL') params.set('roomId', roomId);
   if (markedOnly) params.set('markedOnly', 'true');
+  if (reviewStatus && reviewStatus !== 'ALL') params.set('reviewStatus', reviewStatus);
   if (cleanSearch) params.set('search', cleanSearch);
 
   const result = await fetchIwanData<EvidencePageResult>(
@@ -257,7 +260,12 @@ export function useIwanEvidenceRealtime({
         setIsLoading(false);
       });
     return () => controller.abort();
-  }, [autoFetch, roomId, page, resolvedPageSize, searchQuery, markedOnly]);
+  }, [autoFetch, roomId, page, resolvedPageSize, searchQuery, markedOnly, reviewStatus]);
+
+  const loadEvidenceLogsRef = React.useRef(loadEvidenceLogs);
+  React.useEffect(() => {
+    loadEvidenceLogsRef.current = loadEvidenceLogs;
+  }, [loadEvidenceLogs]);
 
   // Supabase Realtime subscription (0 CF Workers requests)
   React.useEffect(() => {
@@ -265,6 +273,15 @@ export function useIwanEvidenceRealtime({
     let disposed = false;
     const supabase = createClient();
     let activeChannel: ReturnType<typeof supabase.channel> | null = null;
+    let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleReload = () => {
+      if (reloadTimer) clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => {
+        reloadTimer = null;
+        void loadEvidenceLogsRef.current().catch(() => {});
+      }, 300);
+    };
 
     const subscribeRealtime = async () => {
       // Ensure Realtime WebSocket carries the authenticated user JWT before subscribing,
@@ -313,10 +330,10 @@ export function useIwanEvidenceRealtime({
               }, 3000);
               highlightTimers.current.set(newItem.id, timer);
               setLastUpdated(Date.now());
-              void loadEvidenceLogs().catch(() => {});
+              scheduleReload();
             } else if (payload.eventType === 'UPDATE' || payload.eventType === 'DELETE') {
               setLastUpdated(Date.now());
-              void loadEvidenceLogs().catch(() => {});
+              scheduleReload();
             }
           },
         )
@@ -327,10 +344,12 @@ export function useIwanEvidenceRealtime({
 
     return () => {
       disposed = true;
-      logsRequest.current?.abort();
-      void activeChannel?.unsubscribe();
+      if (reloadTimer) clearTimeout(reloadTimer);
+      if (activeChannel) {
+        void supabase.removeChannel(activeChannel);
+      }
     };
-  }, [enabled, roomId, resolvedPageSize, page, searchQuery, loadEvidenceLogs]);
+  }, [enabled, roomId]);
 
   React.useEffect(
     () => () => {

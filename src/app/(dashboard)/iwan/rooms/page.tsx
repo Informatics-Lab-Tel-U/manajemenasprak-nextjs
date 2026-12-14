@@ -302,7 +302,7 @@ export default function IwanRoomsPage() {
         body: JSON.stringify({
           name: editRoomName.trim(),
           capacity: Number(editRoomCapacity),
-          description: editRoomDescription.trim() || undefined,
+          description: editRoomDescription.trim(),
         }),
       });
       const json = await res.json();

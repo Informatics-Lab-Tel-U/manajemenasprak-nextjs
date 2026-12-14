@@ -249,7 +249,16 @@ export async function updateSession(request: NextRequest) {
         supabaseResponse,
       );
     }
-    if (pengguna) {
+    if (!pengguna) {
+      return applySupabaseCookies(
+        NextResponse.json(
+          { ok: false, error: 'Authentication service unavailable' },
+          { status: 503 },
+        ),
+        supabaseResponse,
+      );
+    }
+    {
       const apiRole = pengguna.role as Role | undefined;
       const apiStatus = (pengguna.status || 'ACTIVE') as 'PENDING' | 'ACTIVE' | 'REJECTED';
       if (!apiRole || pengguna.deleted_at || apiStatus !== 'ACTIVE') {
