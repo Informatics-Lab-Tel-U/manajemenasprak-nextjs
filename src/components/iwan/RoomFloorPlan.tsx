@@ -89,15 +89,15 @@ function getWorkstationClasses(
 ) {
   if (!inCapacity) {
     return {
-      desk: 'fill-transparent stroke-border/50 opacity-30',
-      detail: 'stroke-border/50 opacity-30',
-      text: 'fill-muted-foreground/40',
+      desk: 'fill-transparent stroke-muted-foreground/45 opacity-50',
+      detail: 'stroke-muted-foreground/45 opacity-50',
+      text: 'fill-muted-foreground/60',
     };
   }
   if (!dev) {
     return {
-      desk: 'fill-background stroke-muted-foreground/45 [stroke-dasharray:3_2]',
-      detail: 'stroke-muted-foreground/45',
+      desk: 'fill-background stroke-muted-foreground/60 [stroke-dasharray:3_2]',
+      detail: 'stroke-muted-foreground/60',
       text: 'fill-muted-foreground',
     };
   }
@@ -150,6 +150,7 @@ export function RoomFloorPlan({
       <svg
         viewBox={viewBox}
         fill="none"
+        shapeRendering="geometricPrecision"
         role="img"
         aria-label="Denah arsitektural ruang praktikum"
         className={
@@ -282,7 +283,7 @@ export function RoomFloorPlan({
                     width="38.44"
                     height="44.64"
                     rx="2.2"
-                    strokeWidth={1.35}
+                    strokeWidth={1.5}
                     className={classes.desk}
                   />
                   <line
@@ -290,7 +291,7 @@ export function RoomFloorPlan({
                     y1="-14.26"
                     x2="12.5"
                     y2="14.26"
-                    strokeWidth={1.5}
+                    strokeWidth={1.6}
                     strokeLinecap="round"
                     className={classes.detail}
                   />
@@ -300,21 +301,23 @@ export function RoomFloorPlan({
                     width="23.56"
                     height="23.56"
                     rx="4"
-                    strokeWidth={1.05}
+                    strokeWidth={1.25}
                     className={classes.desk}
                   />
                   <path
                     d="M -40.58 -11.16 Q -44.98 0 -40.58 11.16"
-                    strokeWidth={1.05}
+                    strokeWidth={1.25}
                     strokeLinecap="round"
                     className={classes.detail}
                   />
                   {inCapacity && (
                     <text
-                      x="-3"
-                      y="4"
+                      x="-2"
+                      y="0"
                       textAnchor="middle"
-                      transform={`rotate(${-rotate + textRotationOffset} -3 0)`}
+                      dominantBaseline="central"
+                      textRendering="geometricPrecision"
+                      transform={`rotate(${-rotate + textRotationOffset} -2 0)`}
                       className={`font-mono text-[11px] font-semibold ${classes.text}`}
                     >
                       {label}
