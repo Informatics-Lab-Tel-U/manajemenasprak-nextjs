@@ -544,6 +544,7 @@ function IwanEvidenceContent() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="ALL">Semua Label</SelectItem>
+              <SelectItem value="ACTIVE">Dilarang &amp; Perlu Cek</SelectItem>
               <SelectItem value="pending">Menganalisis</SelectItem>
               <SelectItem value="confirmed_cheat">Dilarang</SelectItem>
               <SelectItem value="false_positive">False Positive</SelectItem>

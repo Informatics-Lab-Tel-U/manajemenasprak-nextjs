@@ -121,7 +121,9 @@ async function fetchEvidenceRows(
     query = query.eq('is_marked', true);
   }
 
-  if (reviewStatus && reviewStatus !== 'ALL') {
+  if (reviewStatus === 'ACTIVE') {
+    query = query.in('review_status', ['confirmed_cheat', 'uncertain', 'pending', 'ai_reviewing']);
+  } else if (reviewStatus && reviewStatus !== 'ALL') {
     query = query.eq('review_status', reviewStatus);
   }
 
