@@ -214,6 +214,10 @@ function IwanBlocklistContent() {
   const [learningExceptions, setLearningExceptions] = React.useState<PolicyExceptionRow[]>([]);
   const [isLoadingLearning, setIsLoadingLearning] = React.useState(false);
   const [removingExceptionId, setRemovingExceptionId] = React.useState<string | null>(null);
+  const [learningView, setLearningView] = React.useState<'exceptions' | 'rules'>('exceptions');
+  const [learningSearch, setLearningSearch] = React.useState('');
+  const [learningPage, setLearningPage] = React.useState(1);
+  const [learningPageSize, setLearningPageSize] = React.useState(10);
   const [patterns, setPatterns] = React.useState<string[]>([]);
   const [feedDomains, setFeedDomains] = React.useState<string[]>([]);
   const [feedConfig, setFeedConfig] = React.useState<IwanFeedConfig>(DEFAULT_FEED_CONFIG);
@@ -306,6 +310,37 @@ function IwanBlocklistContent() {
       setRemovingExceptionId(null);
     }
   }
+
+  const filteredLearningExceptions = React.useMemo(() => {
+    const q = learningSearch.trim().toLowerCase();
+    if (!q) return learningExceptions;
+    return learningExceptions.filter(
+      (ex) =>
+        ex.value.toLowerCase().includes(q) ||
+        (ex.reason ?? '').toLowerCase().includes(q),
+    );
+  }, [learningExceptions, learningSearch]);
+
+  const filteredLearningRules = React.useMemo(() => {
+    const q = learningSearch.trim().toLowerCase();
+    if (!q) return learningRules;
+    return learningRules.filter((r) => r.pattern.toLowerCase().includes(q));
+  }, [learningRules, learningSearch]);
+
+  const learningActiveTotal =
+    learningView === 'exceptions'
+      ? filteredLearningExceptions.length
+      : filteredLearningRules.length;
+  const learningTotalPages = Math.max(1, Math.ceil(learningActiveTotal / learningPageSize));
+  const safeLearningPage = Math.min(learningPage, learningTotalPages);
+  const paginatedLearningExceptions = filteredLearningExceptions.slice(
+    (safeLearningPage - 1) * learningPageSize,
+    safeLearningPage * learningPageSize,
+  );
+  const paginatedLearningRules = filteredLearningRules.slice(
+    (safeLearningPage - 1) * learningPageSize,
+    safeLearningPage * learningPageSize,
+  );
 
   const handleRefresh = React.useCallback(async () => {
     setIsLoading(true);
@@ -988,153 +1023,205 @@ function IwanBlocklistContent() {
           />
         </TabsContent>
 
-        <TabsContent value="learning" className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-medium text-foreground">Pengecualian Terpelajari</h2>
-              <p className="text-xs text-muted-foreground">
-                Token atau judul jendela aman yang ditambahkan oleh AI atau admin agar tidak memicu false positive.
-              </p>
+        <TabsContent value="learning" className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative w-full sm:max-w-sm">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder={
+                  learningView === 'exceptions'
+                    ? 'Cari pengecualian...'
+                    : 'Cari statistik pattern...'
+                }
+                value={learningSearch}
+                onChange={(e) => {
+                  setLearningSearch(e.target.value);
+                  setLearningPage(1);
+                }}
+                className="pl-8"
+                aria-label="Cari data pattern learning"
+              />
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={isLoadingLearning}
-              onClick={() => void loadLearning()}
-            >
-              <RefreshCw data-icon="inline-start" className={isLoadingLearning ? 'animate-spin' : ''} />
-              Muat Ulang
-            </Button>
+
+            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+              <Select
+                value={learningView}
+                onValueChange={(value) => {
+                  setLearningView(value as 'exceptions' | 'rules');
+                  setLearningPage(1);
+                }}
+              >
+                <SelectTrigger className="w-full sm:w-[190px]" aria-label="Pilih data learning">
+                  <SelectValue placeholder="Pengecualian" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="exceptions">
+                    Pengecualian ({learningExceptions.length})
+                  </SelectItem>
+                  <SelectItem value="rules">
+                    Statistik Pattern ({learningRules.length})
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isLoadingLearning}
+                onClick={() => void loadLearning()}
+              >
+                <RefreshCw
+                  data-icon="inline-start"
+                  className={isLoadingLearning ? 'animate-spin' : ''}
+                />
+                Muat Ulang
+              </Button>
+            </div>
           </div>
 
           <div className="overflow-hidden rounded-md border">
-            <Table className={`2xl:text-base ${TABLE_EDGE_PADDING}`}>
-              <TableHeader className="bg-muted">
-                <TableRow>
-                  <TableHead className="w-[150px]">Tipe</TableHead>
-                  <TableHead>Nilai</TableHead>
-                  <TableHead className="w-[120px]">Sumber</TableHead>
-                  <TableHead>Alasan</TableHead>
-                  <TableHead className="w-[80px] text-right">Aksi</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {isLoadingLearning && learningExceptions.length === 0 ? (
-                  Array.from({ length: 3 }).map((_, i) => (
-                    <TableRow key={i}>
-                      {Array.from({ length: 5 }).map((__, j) => (
-                        <TableCell key={j}>
-                          <Skeleton className="h-5 w-full" />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                ) : learningExceptions.length === 0 ? (
+            {learningView === 'exceptions' ? (
+              <Table className={`2xl:text-base ${TABLE_EDGE_PADDING}`}>
+                <TableHeader className="bg-muted">
                   <TableRow>
-                    <TableCell colSpan={5} className="h-28 text-center text-muted-foreground">
-                      Belum ada pengecualian terpelajari.
-                    </TableCell>
+                    <TableHead className="w-16">No.</TableHead>
+                    <TableHead>Nilai</TableHead>
+                    <TableHead className="w-[150px]">Tipe</TableHead>
+                    <TableHead className="w-[110px]">Sumber</TableHead>
+                    <TableHead>Alasan</TableHead>
+                    <TableHead className="w-[80px] text-right">Aksi</TableHead>
                   </TableRow>
-                ) : (
-                  learningExceptions.map((ex) => (
-                    <TableRow key={ex.id}>
-                      <TableCell>
-                        <Badge variant="outline">
-                          {ex.exception_type === 'ignore_token' ? 'Token Diabaikan' : 'Judul Aman'}
-                        </Badge>
+                </TableHeader>
+                <TableBody>
+                  {isLoadingLearning && learningExceptions.length === 0 ? (
+                    Array.from({ length: 5 }).map((_, i) => (
+                      <TableRow key={i}>
+                        {Array.from({ length: 6 }).map((__, j) => (
+                          <TableCell key={j}>
+                            <Skeleton className="h-5 w-full" />
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))
+                  ) : paginatedLearningExceptions.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
+                        {learningSearch.trim()
+                          ? 'Tidak ada pengecualian yang cocok.'
+                          : 'Belum ada pengecualian terpelajari.'}
                       </TableCell>
-                      <TableCell className="font-mono text-xs text-foreground break-all">
-                        {ex.value}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={ex.source === 'ai_learned' ? 'secondary' : 'outline'}>
-                          {ex.source === 'ai_learned' ? 'AI' : 'Admin'}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground max-w-[320px] truncate" title={ex.reason ?? ''}>
-                        {ex.reason || '—'}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon-sm"
-                          disabled={removingExceptionId === ex.id}
-                          aria-label={`Hapus pengecualian ${ex.value}`}
-                          onClick={() => void handleRemoveException(ex.id)}
-                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    </TableRow>
+                  ) : (
+                    paginatedLearningExceptions.map((ex, idx) => (
+                      <TableRow key={ex.id}>
+                        <TableCell className="font-medium tabular-nums">
+                          {(safeLearningPage - 1) * learningPageSize + idx + 1}
+                        </TableCell>
+                        <TableCell className="font-medium text-foreground break-words">
+                          {ex.value}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline">
+                            {ex.exception_type === 'ignore_token' ? 'Token Diabaikan' : 'Judul Aman'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={ex.source === 'ai_learned' ? 'secondary' : 'outline'}>
+                            {ex.source === 'ai_learned' ? 'AI' : 'Admin'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell
+                          className="text-muted-foreground max-w-[300px] truncate"
+                          title={ex.reason ?? ''}
                         >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
-
-          <div>
-            <h2 className="text-sm font-medium text-foreground">Statistik &amp; Mode Pattern</h2>
-            <p className="text-xs text-muted-foreground">
-              Domain yang sering memicu false positive otomatis diturunkan ke mode{' '}
-              <span className="font-mono">domain_only</span>.
-            </p>
-          </div>
-
-          <div className="overflow-hidden rounded-md border">
-            <Table className={`2xl:text-base ${TABLE_EDGE_PADDING}`}>
-              <TableHeader className="bg-muted">
-                <TableRow>
-                  <TableHead>Pattern</TableHead>
-                  <TableHead className="w-[140px]">Mode</TableHead>
-                  <TableHead className="w-[90px] text-right">Hit</TableHead>
-                  <TableHead className="w-[110px] text-right">Dilarang</TableHead>
-                  <TableHead className="w-[130px] text-right">False Positive</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {isLoadingLearning && learningRules.length === 0 ? (
-                  Array.from({ length: 3 }).map((_, i) => (
-                    <TableRow key={i}>
-                      {Array.from({ length: 5 }).map((__, j) => (
-                        <TableCell key={j}>
-                          <Skeleton className="h-5 w-full" />
+                          {ex.reason || '—'}
                         </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                ) : learningRules.length === 0 ? (
+                        <TableCell className="text-right">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon-sm"
+                            disabled={removingExceptionId === ex.id}
+                            aria-label={`Hapus pengecualian ${ex.value}`}
+                            onClick={() => void handleRemoveException(ex.id)}
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            ) : (
+              <Table className={`2xl:text-base ${TABLE_EDGE_PADDING}`}>
+                <TableHeader className="bg-muted">
                   <TableRow>
-                    <TableCell colSpan={5} className="h-28 text-center text-muted-foreground">
-                      Belum ada statistik pattern tercatat.
-                    </TableCell>
+                    <TableHead className="w-16">No.</TableHead>
+                    <TableHead>Pattern</TableHead>
+                    <TableHead className="w-[140px]">Mode</TableHead>
+                    <TableHead className="w-[90px] text-right">Hit</TableHead>
+                    <TableHead className="w-[110px] text-right">Dilarang</TableHead>
+                    <TableHead className="w-[130px] text-right">False Positive</TableHead>
                   </TableRow>
-                ) : (
-                  learningRules.map((rule) => (
-                    <TableRow key={rule.pattern}>
-                      <TableCell className="font-mono text-xs text-foreground">
-                        {rule.pattern}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={rule.match_mode === 'domain_only' ? 'secondary' : 'outline'}>
-                          {rule.match_mode === 'domain_only' ? 'domain_only' : 'any'}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{rule.hit_count}</TableCell>
-                      <TableCell className="text-right tabular-nums text-destructive">
-                        {rule.confirmed_count}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums text-emerald-600 dark:text-emerald-400">
-                        {rule.false_positive_count}
+                </TableHeader>
+                <TableBody>
+                  {isLoadingLearning && learningRules.length === 0 ? (
+                    Array.from({ length: 5 }).map((_, i) => (
+                      <TableRow key={i}>
+                        {Array.from({ length: 6 }).map((__, j) => (
+                          <TableCell key={j}>
+                            <Skeleton className="h-5 w-full" />
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))
+                  ) : paginatedLearningRules.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
+                        {learningSearch.trim()
+                          ? 'Tidak ada pattern yang cocok.'
+                          : 'Belum ada statistik pattern tercatat.'}
                       </TableCell>
                     </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
+                  ) : (
+                    paginatedLearningRules.map((rule, idx) => (
+                      <TableRow key={rule.pattern}>
+                        <TableCell className="font-medium tabular-nums">
+                          {(safeLearningPage - 1) * learningPageSize + idx + 1}
+                        </TableCell>
+                        <TableCell className="font-medium text-foreground break-words">
+                          {rule.pattern}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={rule.match_mode === 'domain_only' ? 'secondary' : 'outline'}>
+                            {rule.match_mode === 'domain_only' ? 'Khusus Domain' : 'Semua'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">{rule.hit_count}</TableCell>
+                        <TableCell className="text-right tabular-nums text-destructive">
+                          {rule.confirmed_count}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums text-emerald-600 dark:text-emerald-400">
+                          {rule.false_positive_count}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            )}
           </div>
+
+          <TablePagination
+            currentPage={safeLearningPage}
+            totalPages={learningTotalPages}
+            pageSize={learningPageSize}
+            onPageChange={setLearningPage}
+            onPageSizeChange={setLearningPageSize}
+          />
         </TabsContent>
       </Tabs>
 
