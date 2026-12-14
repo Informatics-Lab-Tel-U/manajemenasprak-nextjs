@@ -1082,15 +1082,15 @@ function IwanBlocklistContent() {
 
           <div className="overflow-hidden rounded-md border">
             {learningView === 'exceptions' ? (
-              <Table className={`2xl:text-base ${TABLE_EDGE_PADDING}`}>
+              <Table className={`md:table-fixed 2xl:text-base ${TABLE_EDGE_PADDING}`}>
                 <TableHeader className="bg-muted">
                   <TableRow>
-                    <TableHead className="w-16">No.</TableHead>
+                    <TableHead className="w-14">No.</TableHead>
                     <TableHead>Nilai</TableHead>
-                    <TableHead className="w-[150px]">Tipe</TableHead>
-                    <TableHead className="w-[110px]">Sumber</TableHead>
-                    <TableHead>Alasan</TableHead>
-                    <TableHead className="w-[80px] text-right">Aksi</TableHead>
+                    <TableHead className="w-[140px]">Tipe</TableHead>
+                    <TableHead className="w-[100px]">Sumber</TableHead>
+                    <TableHead className="md:w-[26%]">Alasan</TableHead>
+                    <TableHead className="w-[72px] text-right">Aksi</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1118,8 +1118,10 @@ function IwanBlocklistContent() {
                         <TableCell className="font-medium tabular-nums">
                           {(safeLearningPage - 1) * learningPageSize + idx + 1}
                         </TableCell>
-                        <TableCell className="font-medium text-foreground break-words">
-                          {ex.value}
+                        <TableCell className="whitespace-normal font-medium text-foreground">
+                          <div className="min-w-[180px] max-w-[280px] md:min-w-0 md:max-w-none break-words [overflow-wrap:anywhere]">
+                            {ex.value}
+                          </div>
                         </TableCell>
                         <TableCell>
                           <Badge variant="outline">
@@ -1131,11 +1133,13 @@ function IwanBlocklistContent() {
                             {ex.source === 'ai_learned' ? 'AI' : 'Admin'}
                           </Badge>
                         </TableCell>
-                        <TableCell
-                          className="text-muted-foreground max-w-[300px] truncate"
-                          title={ex.reason ?? ''}
-                        >
-                          {ex.reason || '—'}
+                        <TableCell className="text-muted-foreground">
+                          <div
+                            className="max-w-[240px] md:max-w-none truncate"
+                            title={ex.reason ?? ''}
+                          >
+                            {ex.reason || '—'}
+                          </div>
                         </TableCell>
                         <TableCell className="text-right">
                           <Button
@@ -1156,15 +1160,15 @@ function IwanBlocklistContent() {
                 </TableBody>
               </Table>
             ) : (
-              <Table className={`2xl:text-base ${TABLE_EDGE_PADDING}`}>
+              <Table className={`md:table-fixed 2xl:text-base ${TABLE_EDGE_PADDING}`}>
                 <TableHeader className="bg-muted">
                   <TableRow>
-                    <TableHead className="w-16">No.</TableHead>
+                    <TableHead className="w-14">No.</TableHead>
                     <TableHead>Pattern</TableHead>
                     <TableHead className="w-[140px]">Mode</TableHead>
-                    <TableHead className="w-[90px] text-right">Hit</TableHead>
-                    <TableHead className="w-[110px] text-right">Dilarang</TableHead>
-                    <TableHead className="w-[130px] text-right">False Positive</TableHead>
+                    <TableHead className="w-[80px] text-right">Hit</TableHead>
+                    <TableHead className="w-[100px] text-right">Dilarang</TableHead>
+                    <TableHead className="w-[125px] text-right">False Positive</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1192,8 +1196,10 @@ function IwanBlocklistContent() {
                         <TableCell className="font-medium tabular-nums">
                           {(safeLearningPage - 1) * learningPageSize + idx + 1}
                         </TableCell>
-                        <TableCell className="font-medium text-foreground break-words">
-                          {rule.pattern}
+                        <TableCell className="whitespace-normal font-medium text-foreground">
+                          <div className="min-w-[180px] max-w-[280px] md:min-w-0 md:max-w-none break-words [overflow-wrap:anywhere]">
+                            {rule.pattern}
+                          </div>
                         </TableCell>
                         <TableCell>
                           <Badge variant={rule.match_mode === 'domain_only' ? 'secondary' : 'outline'}>
