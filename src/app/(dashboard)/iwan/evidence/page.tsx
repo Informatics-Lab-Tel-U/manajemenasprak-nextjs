@@ -50,6 +50,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
 import {
   Bookmark,
@@ -58,6 +65,7 @@ import {
   ExternalLink,
   Eye,
   ImageOff,
+  MoreVertical,
   Search,
   Settings2,
   ShieldAlert,
@@ -627,7 +635,7 @@ function IwanEvidenceContent() {
                 <TableHead className="w-[200px]">PC / Praktikan</TableHead>
                 <TableHead>Judul Jendela Terdeteksi</TableHead>
                 <TableHead className="w-[140px]">Bukti Layar</TableHead>
-                <TableHead className="w-[175px] text-right">Aksi</TableHead>
+                <TableHead className="w-[100px] text-right">Aksi</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -776,138 +784,57 @@ function IwanEvidenceContent() {
                         type="button"
                         variant="outline"
                         size="icon-sm"
-                        title="Tandai False Positive (Aman)"
-                        aria-label={`Tandai false positive ${item.deviceLabel}`}
-                        disabled={triagingIds.has(item.id)}
-                        onClick={() => void handleTriage(item, 'false_positive')}
-                        className={
-                          item.reviewStatus === 'false_positive'
-                            ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                            : 'border-muted-foreground/40 text-muted-foreground hover:text-emerald-600'
-                        }
-                      >
-                        <ShieldCheck className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-sm"
-                        title="Tandai Dilarang"
-                        aria-label={`Tandai dilarang ${item.deviceLabel}`}
-                        disabled={triagingIds.has(item.id)}
-                        onClick={() => void handleTriage(item, 'confirmed_cheat')}
-                        className={
-                          item.reviewStatus === 'confirmed_cheat'
-                            ? 'border-destructive/60 bg-destructive/15 text-destructive'
-                            : 'border-muted-foreground/40 text-muted-foreground hover:text-destructive'
-                        }
-                      >
-                        <ShieldAlert className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-sm"
-                        aria-label={
-                          item.isMarked
-                            ? `Hapus tanda bukti ${item.deviceLabel}`
-                            : `Tandai bukti ${item.deviceLabel}`
-                        }
-                        aria-pressed={item.isMarked}
-                        disabled={markingIds.has(item.id)}
-                        onClick={() => void handleToggleMark(item)}
-                        className={
-                          item.isMarked
-                            ? 'border-amber-500/60 bg-amber-500/15 text-amber-600 hover:bg-amber-500/25 dark:text-amber-400'
-                            : 'border-muted-foreground/40 text-muted-foreground hover:text-foreground dark:border-muted-foreground/40'
-                        }
-                      >
-                        <Bookmark className={item.isMarked ? 'h-4 w-4 fill-current' : 'h-4 w-4'} />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-sm"
-                        title="Tandai False Positive (Aman)"
-                        aria-label={`Tandai false positive ${item.deviceLabel}`}
-                        disabled={triagingIds.has(item.id)}
-                        onClick={() => void handleTriage(item, 'false_positive')}
-                        className={
-                          item.reviewStatus === 'false_positive'
-                            ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                            : 'border-muted-foreground/40 text-muted-foreground hover:text-emerald-600'
-                        }
-                      >
-                        <ShieldCheck className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-sm"
-                        title="Tandai Dilarang"
-                        aria-label={`Tandai dilarang ${item.deviceLabel}`}
-                        disabled={triagingIds.has(item.id)}
-                        onClick={() => void handleTriage(item, 'confirmed_cheat')}
-                        className={
-                          item.reviewStatus === 'confirmed_cheat'
-                            ? 'border-destructive/60 bg-destructive/15 text-destructive'
-                            : 'border-muted-foreground/40 text-muted-foreground hover:text-destructive'
-                        }
-                      >
-                        <ShieldAlert className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-sm"
+                        title="Lihat bukti"
                         aria-label={`Lihat bukti ${item.deviceLabel}`}
                         onClick={() => setSelectedEvidence(item)}
                         className="border-muted-foreground/40 dark:border-muted-foreground/40"
                       >
                         <Eye className="h-4 w-4" />
                       </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-sm"
-                        title="Tandai False Positive (Aman)"
-                        aria-label={`Tandai false positive ${item.deviceLabel}`}
-                        disabled={triagingIds.has(item.id)}
-                        onClick={() => void handleTriage(item, 'false_positive')}
-                        className={
-                          item.reviewStatus === 'false_positive'
-                            ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                            : 'border-muted-foreground/40 text-muted-foreground hover:text-emerald-600'
-                        }
-                      >
-                        <ShieldCheck className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-sm"
-                        title="Tandai Dilarang"
-                        aria-label={`Tandai dilarang ${item.deviceLabel}`}
-                        disabled={triagingIds.has(item.id)}
-                        onClick={() => void handleTriage(item, 'confirmed_cheat')}
-                        className={
-                          item.reviewStatus === 'confirmed_cheat'
-                            ? 'border-destructive/60 bg-destructive/15 text-destructive'
-                            : 'border-muted-foreground/40 text-muted-foreground hover:text-destructive'
-                        }
-                      >
-                        <ShieldAlert className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon-sm"
-                        aria-label={`Hapus bukti insiden ${item.deviceLabel}`}
-                        onClick={() => setDeletingEvidence(item)}
-                        className="border-muted-foreground/40 text-destructive hover:bg-destructive/10 hover:text-destructive dark:border-muted-foreground/40 dark:hover:bg-destructive/20"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon-sm"
+                            aria-label={`Menu aksi ${item.deviceLabel}`}
+                            className="border-muted-foreground/40 dark:border-muted-foreground/40"
+                          >
+                            <MoreVertical className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-48">
+                          <DropdownMenuItem
+                            disabled={triagingIds.has(item.id)}
+                            onClick={() => void handleTriage(item, 'false_positive')}
+                          >
+                            <ShieldCheck className="mr-2 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            <span>False Positive</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={triagingIds.has(item.id)}
+                            onClick={() => void handleTriage(item, 'confirmed_cheat')}
+                          >
+                            <ShieldAlert className="mr-2 h-4 w-4 text-destructive" />
+                            <span>Dilarang</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            disabled={markingIds.has(item.id)}
+                            onClick={() => void handleToggleMark(item)}
+                          >
+                            <Bookmark className={item.isMarked ? 'mr-2 h-4 w-4 fill-current text-amber-500' : 'mr-2 h-4 w-4'} />
+                            <span>{item.isMarked ? 'Hapus Tanda' : 'Tandai'}</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onClick={() => setDeletingEvidence(item)}
+                          >
+                            <Trash2 className="mr-2 h-4 w-4" />
+                            <span>Hapus Bukti</span>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </TableCell>
                 </TableRow>
