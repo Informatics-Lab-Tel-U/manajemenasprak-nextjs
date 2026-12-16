@@ -300,6 +300,7 @@ export async function forwardToHono(
       body: hasBody ? (request.body ?? undefined) : undefined,
       ...(hasBody && request.body ? { duplex: 'half' as const } : {}),
       redirect: 'manual',
+      cache: 'no-store',
     };
 
     const res = await fetch(targetUrl.toString(), init);

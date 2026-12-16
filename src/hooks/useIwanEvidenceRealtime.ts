@@ -110,7 +110,10 @@ async function fetchEvidenceRows(
   const to = from + pageSize - 1;
   let query = supabase
     .from('iwan_evidence_logs')
-    .select('*', { count: 'exact' })
+    .select(
+      'id, device_id, room_id, device_label, seat_number, room_name, window_title, screenshot_url, screenshot_storage_path, is_marked, occupant_name, occupant_kelas, occupant_matkul, trigger_type, matched_pattern, review_status, ai_confidence, ai_reason, detected_at',
+      { count: 'exact' },
+    )
     .order('detected_at', { ascending: false });
 
   if (roomId !== 'ALL') {
@@ -143,7 +146,11 @@ async function fetchEvidenceRows(
     query = query.or(searchParts.join(','));
   }
 
-  const { data: rows, count, error: sbError } = await query.range(from, to);
+  const pagedQuery = signal ? query.range(from, to).abortSignal(signal) : query.range(from, to);
+  const { data: rows, count, error: sbError } = await pagedQuery;
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
   if (!sbError && rows) {
     const items = rows.map((r) => mapEvidenceRow(r as Record<string, unknown>));
     const totalCount = typeof count === 'number' ? count : items.length;

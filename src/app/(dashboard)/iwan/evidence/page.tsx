@@ -444,12 +444,13 @@ function IwanEvidenceContent() {
   };
 
   React.useEffect(() => {
+    if (searchQuery === debouncedSearchQuery) return;
     const timer = setTimeout(() => {
       setDebouncedSearchQuery(searchQuery);
       setCurrentPage(1);
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [searchQuery, debouncedSearchQuery]);
 
   React.useEffect(() => {
     if (currentPage > totalPages) setCurrentPage(totalPages);
