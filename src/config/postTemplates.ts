@@ -9,7 +9,7 @@ export const POST_TEMPLATES = {
       excerpt: 'Berikut adalah rincian tugas pendahuluan untuk modul praktikum...',
       content: `<h1>Tugas Pendahuluan Modul [X]</h1>
 <p>Silakan kerjakan tugas pendahuluan berikut sebelum memasuki sesi praktikum. Tugas ditulis tangan di kertas A4 dan dikumpulkan kepada asisten masing-masing.</p>
-<div data-type="attachment-card" data-title="Soal Tugas Pendahuluan Modul [X]" data-file-type="Document · PDF" data-download-url="https://onedrive.live.com/..." data-drive-type="onedrive" data-button-text="Buka Soal"></div>
+<div data-type="attachment-card" data-title="Soal Tugas Pendahuluan Modul [X]" data-file-type="Document - PDF" data-download-url="https://onedrive.live.com/..." data-drive-type="onedrive" data-button-text="Buka Soal"></div>
 <p><strong>Catatan:</strong> Plagiarisme akan berakibat pada pengurangan nilai secara signifikan.</p>`,
     },
   },

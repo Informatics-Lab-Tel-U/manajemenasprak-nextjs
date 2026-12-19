@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useIwanPolling } from '@/hooks/useIwanPolling';
@@ -10,7 +11,6 @@ import {
 } from '@/hooks/useIwanEvidenceRealtime';
 import { fetchIwanData } from '@/lib/iwanPolling';
 import { AiPixelGrid } from '@/components/iwan/AiPixelGrid';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -23,23 +23,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { TableSkeleton } from '@/components/ui/TableSkeleton';
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import {
   Select,
   SelectContent,
@@ -60,7 +43,6 @@ import {
   Bookmark,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
   Eye,
   ImageOff,
   MoreVertical,
@@ -70,31 +52,47 @@ import {
   Trash2,
 } from 'lucide-react';
 
+const EvidenceDialogs = dynamic(() => import('@/components/iwan/EvidenceDialogs'), {
+  ssr: false,
+});
+
 const TABLE_EDGE_PADDING =
   '[&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4';
 
-const STATUS_LABELS: Record<string, { label: string; className: string }> = {
+const SHORT_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('id-ID', {
+  dateStyle: 'short',
+  timeStyle: 'medium',
+});
+
+const STATUS_META: Record<string, { label: string; textClass: string }> = {
   confirmed_cheat: {
     label: 'Dilarang',
-    className: 'border-destructive/30 bg-destructive/10 text-destructive',
+    textClass: 'text-destructive',
   },
   false_positive: {
     label: 'False Positive',
-    className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+    textClass: 'text-emerald-700 dark:text-emerald-400',
   },
   uncertain: {
     label: 'Perlu Cek',
-    className: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+    textClass: 'text-amber-700 dark:text-amber-400',
   },
   ai_reviewing: {
     label: 'Menganalisis',
-    className: 'border-border bg-muted text-muted-foreground',
+    textClass: 'text-muted-foreground',
   },
   pending: {
     label: 'Menganalisis',
-    className: 'border-border bg-muted text-muted-foreground',
+    textClass: 'text-muted-foreground',
   },
 };
+
+const DNS_SUFFIX_RE = /\s*\[DNS(?::\s*|\]\s*)[^\]]*\]?\s*$/i;
+
+function getCleanWindowTitle(title: string): string {
+  const cleaned = title.replace(DNS_SUFFIX_RE, '').trim();
+  return cleaned || title;
+}
 
 interface RoomOption {
   id: string;
@@ -384,26 +382,35 @@ function IwanEvidenceContent() {
     }
 
     setIsRoomDeleting(true);
+    let totalDeleted = 0;
+    const MAX_BATCHES = 50;
     try {
-      const res = await fetch('/api/iwan/evidence/bulk-delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomId: selectedRoomFilter }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json?.ok) {
-        toast.error(json?.error || `Gagal menghapus log kecurangan di ruangan ${selectedRoomName}`);
-        return;
+      for (let batch = 0; batch < MAX_BATCHES; batch++) {
+        const res = await fetch('/api/iwan/evidence/bulk-delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ roomId: selectedRoomFilter }),
+        });
+        const json = await res.json();
+        if (!res.ok || !json?.ok) {
+          toast.error(json?.error || `Gagal menghapus log kecurangan di ruangan ${selectedRoomName}`);
+          break;
+        }
+
+        const deletedCount = typeof json.deletedCount === 'number' ? json.deletedCount : 0;
+        totalDeleted += deletedCount;
+        if (!json.hasMore || deletedCount === 0) break;
       }
 
-      const deletedCount = typeof json.deletedCount === 'number' ? json.deletedCount : 0;
       setLogs((prev) => prev.filter((item) => item.roomId !== selectedRoomFilter));
       setSelectedIds(new Set());
       if (selectedEvidence?.roomId === selectedRoomFilter) {
         setSelectedEvidence(null);
       }
       setIsRoomDeleteOpen(false);
-      toast.success(`${deletedCount} log kecurangan di ruangan ${selectedRoomName} dihapus`);
+      setCurrentPage(1);
+      await loadEvidenceLogs().catch(() => {});
+      toast.success(`${totalDeleted} log kecurangan di ruangan ${selectedRoomName} dihapus`);
     } catch {
       toast.error(`Terjadi kesalahan saat menghapus log ruangan ${selectedRoomName}`);
     } finally {
@@ -426,11 +433,20 @@ function IwanEvidenceContent() {
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedLogs = logs;
 
-  const visibleIdSet = new Set(logs.map((l) => l.id));
-  const activeSelectedCount = Array.from(selectedIds).filter((id) => visibleIdSet.has(id)).length;
-  const pageSelectedCount = paginatedLogs.filter((l) => selectedIds.has(l.id)).length;
-  const allPageSelected = paginatedLogs.length > 0 && pageSelectedCount === paginatedLogs.length;
-  const somePageSelected = pageSelectedCount > 0 && !allPageSelected;
+  const { activeSelectedCount, pageSelectedCount, allPageSelected, somePageSelected } =
+    React.useMemo(() => {
+      let visibleSelected = 0;
+      for (const item of paginatedLogs) {
+        if (selectedIds.has(item.id)) visibleSelected++;
+      }
+      const allSelected = paginatedLogs.length > 0 && visibleSelected === paginatedLogs.length;
+      return {
+        activeSelectedCount: visibleSelected,
+        pageSelectedCount: visibleSelected,
+        allPageSelected: allSelected,
+        somePageSelected: visibleSelected > 0 && !allSelected,
+      };
+    }, [paginatedLogs, selectedIds]);
 
   const toggleSelectPage = (checked: boolean) => {
     setSelectedIds((prev) => {
@@ -629,9 +645,9 @@ function IwanEvidenceContent() {
       {/* Table */}
       {isLoading ? (
         <TableSkeleton
-          columnCount={6}
+          columnCount={7}
           rowCount={Math.min(pageSize, 10)}
-          columnWidths={['40px', '180px', '140px', '150px', '', '140px']}
+          columnWidths={['40px', '170px', '130px', '190px', '', '130px', '120px']}
           hasActions
         />
       ) : (
@@ -647,22 +663,23 @@ function IwanEvidenceContent() {
                     disabled={paginatedLogs.length === 0}
                   />
                 </TableHead>
-                <TableHead className="w-[180px]">
+                <TableHead className="w-[170px]">
                   Waktu Deteksi
                 </TableHead>
-                <TableHead className="w-[140px]">
+                <TableHead className="w-[130px]">
                   Ruangan
                 </TableHead>
-                <TableHead className="w-[200px]">PC / Praktikan</TableHead>
-                <TableHead>Judul Jendela Terdeteksi</TableHead>
-                <TableHead className="w-[140px]">Bukti Layar</TableHead>
-                <TableHead className="w-[100px] text-right">Aksi</TableHead>
+                <TableHead className="w-[190px]">PC / Praktikan</TableHead>
+                <TableHead>Judul Jendela</TableHead>
+                <TableHead className="w-[130px]">Status</TableHead>
+                <TableHead className="w-[120px]">Bukti Layar</TableHead>
+                <TableHead className="w-[132px] text-right">Aksi</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {paginatedLogs.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} className="h-40 text-center">
+                <TableCell colSpan={8} className="h-40 text-center">
                   {searchQuery.trim() || selectedRoomFilter !== 'ALL' || markedOnly || statusFilter !== 'ALL' ? (
                     <div className="mx-auto flex max-w-md flex-col items-center gap-2 py-4">
                       <p className="text-sm font-medium">
@@ -721,10 +738,7 @@ function IwanEvidenceContent() {
                       {formatRelativeTime(item.detectedAt)}
                     </div>
                     <div className="text-xs text-muted-foreground">
-                      {new Date(item.detectedAt).toLocaleString('id-ID', {
-                        dateStyle: 'short',
-                        timeStyle: 'medium',
-                      })}
+                      {SHORT_DATE_TIME_FORMATTER.format(new Date(item.detectedAt))}
                     </div>
                   </TableCell>
                   <TableCell>
@@ -737,7 +751,7 @@ function IwanEvidenceContent() {
                     {item.occupantName ? (
                       <div className="text-xs text-muted-foreground truncate max-w-[180px]" title={item.occupantName}>
                         {item.occupantName}
-                        {item.occupantKelas ? ` · ${item.occupantKelas}` : ''}
+                        {item.occupantKelas ? ` - ${item.occupantKelas}` : ''}
                       </div>
                     ) : (
                       <div className="text-xs text-muted-foreground/70">
@@ -750,27 +764,26 @@ function IwanEvidenceContent() {
                       className="truncate font-medium text-foreground"
                       title={item.windowTitle}
                     >
-                      {item.windowTitle}
+                      {getCleanWindowTitle(item.windowTitle)}
                     </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                      {(() => {
-                        const badge = STATUS_LABELS[item.reviewStatus] ?? STATUS_LABELS.pending;
-                        return (
-                          <Badge variant="outline" className={`h-5 px-1.5 text-[11px] font-medium ${badge.className}`}>
-                            {badge.label}
-                            {typeof item.aiConfidence === 'number'
-                              ? ` · ${Math.round(item.aiConfidence * 100)}%`
-                              : ''}
-                          </Badge>
-                        );
-                      })()}
-                      {item.matchedPattern && (
-                        <span className="text-[11px] text-muted-foreground font-mono truncate max-w-[220px]" title={`Pemicu: ${item.matchedPattern} (${item.triggerType || 'window_title'})`}>
-                          {item.matchedPattern}
-                          {item.triggerType ? ` · ${item.triggerType}` : ''}
+                    {item.matchedPattern && (
+                      <p
+                        className="mt-0.5 truncate text-xs text-muted-foreground"
+                        title={item.matchedPattern}
+                      >
+                        {item.matchedPattern}
+                      </p>
+                    )}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {(() => {
+                      const status = STATUS_META[item.reviewStatus] ?? STATUS_META.pending;
+                      return (
+                        <span className={`text-xs font-medium ${status.textClass}`}>
+                          {status.label}
                         </span>
-                      )}
-                    </div>
+                      );
+                    })()}
                   </TableCell>
                   <TableCell>
                     <button
@@ -802,6 +815,19 @@ function IwanEvidenceContent() {
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
+                      <Button
+                        type="button"
+                        variant={item.isMarked ? 'default' : 'outline'}
+                        size="icon-sm"
+                        title={item.isMarked ? 'Hapus tanda' : 'Tandai'}
+                        aria-label={item.isMarked ? `Hapus tanda bukti ${item.deviceLabel}` : `Tandai bukti ${item.deviceLabel}`}
+                        aria-pressed={item.isMarked}
+                        disabled={markingIds.has(item.id)}
+                        onClick={() => void handleToggleMark(item)}
+                        className={item.isMarked ? '' : 'border-muted-foreground/40 dark:border-muted-foreground/40'}
+                      >
+                        <Bookmark className={item.isMarked ? 'h-4 w-4 fill-current' : 'h-4 w-4'} />
+                      </Button>
                       <Button
                         type="button"
                         variant="outline"
@@ -839,13 +865,6 @@ function IwanEvidenceContent() {
                           >
                             <ShieldAlert className="mr-2 h-4 w-4 text-destructive" />
                             <span>Dilarang</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            disabled={markingIds.has(item.id)}
-                            onClick={() => void handleToggleMark(item)}
-                          >
-                            <Bookmark className={item.isMarked ? 'mr-2 h-4 w-4 fill-current text-amber-500' : 'mr-2 h-4 w-4'} />
-                            <span>{item.isMarked ? 'Hapus Tanda' : 'Tandai'}</span>
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
@@ -896,11 +915,6 @@ function IwanEvidenceContent() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end sm:gap-0">
           <div className="order-3 flex w-full items-center justify-center text-sm font-medium tabular-nums sm:order-none sm:w-auto sm:min-w-[120px]">
             Halaman {safeCurrentPage} dari {totalPages}
-            {totalCount > 0 && (
-              <span className="ml-1.5 font-normal text-muted-foreground">
-                ({totalCount} log)
-              </span>
-            )}
           </div>
           <div className="order-2 flex justify-between gap-2 sm:order-none sm:ml-4 sm:justify-end sm:gap-2">
             <Button
@@ -929,270 +943,39 @@ function IwanEvidenceContent() {
         </div>
       </div>
 
-      {/* Modal Preview Bukti Screenshot */}
-      <Dialog
-        open={Boolean(selectedEvidence)}
-        onOpenChange={(open) => {
-          if (!open) setSelectedEvidence(null);
-        }}
-      >
-        <DialogContent className="grid max-h-[95vh] w-[95vw] max-w-[95vw] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-[95vw]">
-          <DialogHeader>
-            <DialogTitle className="tabular-nums">
-              Bukti Kecurangan · {selectedEvidence?.roomName} · PC{' '}
-              {selectedEvidence ? String(selectedEvidence.seatNumber) : ''}
-            </DialogTitle>
-          </DialogHeader>
-          {selectedEvidence && (
-            <>
-              <div className="min-h-0 space-y-4 overflow-y-auto scrollbar-thin pr-1">
-                <div className="rounded-md border border-border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="hover:bg-transparent">
-                        <TableHead className="text-xs font-medium text-muted-foreground">Jendela</TableHead>
-                        <TableHead className="text-xs font-medium text-muted-foreground">Mahasiswa</TableHead>
-                        <TableHead className="text-xs font-medium text-muted-foreground">Pemicu</TableHead>
-                        <TableHead className="text-xs font-medium text-muted-foreground">Analisis AI</TableHead>
-                        <TableHead className="text-right text-xs font-medium text-muted-foreground">Waktu</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      <TableRow className="hover:bg-transparent">
-                        <TableCell className="max-w-[340px] align-top text-sm whitespace-normal break-words">
-                          {selectedEvidence.windowTitle}
-                        </TableCell>
-                        <TableCell className="align-top text-sm whitespace-normal">
-                          <div>{selectedEvidence.occupantName || '-'}</div>
-                          {(selectedEvidence.occupantMatkul || selectedEvidence.occupantKelas) && (
-                            <div className="text-xs text-muted-foreground">
-                              {[selectedEvidence.occupantMatkul, selectedEvidence.occupantKelas]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </div>
-                          )}
-                        </TableCell>
-                        <TableCell className="align-top text-sm whitespace-normal">
-                          <div>{selectedEvidence.matchedPattern || '-'}</div>
-                          {selectedEvidence.triggerType && (
-                            <div className="text-xs text-muted-foreground">
-                              {selectedEvidence.triggerType}
-                            </div>
-                          )}
-                        </TableCell>
-                        <TableCell className="max-w-[340px] align-top text-sm text-muted-foreground whitespace-normal break-words">
-                          {selectedEvidence.aiReason || '-'}
-                        </TableCell>
-                        <TableCell className="align-top text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap">
-                          {new Date(selectedEvidence.detectedAt).toLocaleString('id-ID', {
-                            dateStyle: 'medium',
-                            timeStyle: 'medium',
-                          })}
-                        </TableCell>
-                      </TableRow>
-                    </TableBody>
-                  </Table>
-                </div>
-                <div className="overflow-hidden rounded-md border">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={selectedEvidence.screenshotUrl}
-                    alt={`Bukti layar penuh ${selectedEvidence.deviceLabel}`}
-                    className="max-h-[70vh] w-full object-contain"
-                  />
-                </div>
-              </div>
-              <DialogFooter className="flex-wrap justify-between gap-2 sm:justify-end">
-                <Button
-                  type="button"
-                  variant={selectedEvidence.reviewStatus === 'false_positive' ? 'default' : 'outline'}
-                  size="sm"
-                  disabled={triagingIds.has(selectedEvidence.id)}
-                  onClick={() => void handleTriage(selectedEvidence, 'false_positive')}
-                >
-                  <ShieldCheck className="h-4 w-4" />
-                  False Positive
-                </Button>
-                <Button
-                  type="button"
-                  variant={selectedEvidence.reviewStatus === 'confirmed_cheat' ? 'destructive' : 'outline'}
-                  size="sm"
-                  disabled={triagingIds.has(selectedEvidence.id)}
-                  onClick={() => void handleTriage(selectedEvidence, 'confirmed_cheat')}
-                >
-                  <ShieldAlert className="h-4 w-4" />
-                  Dilarang
-                </Button>
-                <Button
-                  type="button"
-                  variant={selectedEvidence.isMarked ? 'default' : 'outline'}
-                  size="sm"
-                  disabled={markingIds.has(selectedEvidence.id)}
-                  onClick={() => void handleToggleMark(selectedEvidence)}
-                >
-                  <Bookmark
-                    className={
-                      selectedEvidence.isMarked ? 'h-4 w-4 fill-current' : 'h-4 w-4'
-                    }
-                  />
-                  {selectedEvidence.isMarked ? 'Ditandai' : 'Tandai'}
-                </Button>
-                <Button asChild variant="outline" size="sm">
-                  <a
-                    href={selectedEvidence.screenshotUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                    Buka Gambar Asli
-                  </a>
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => setDeletingEvidence(selectedEvidence)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                  Hapus Bukti
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setSelectedEvidence(null)}
-                >
-                  Tutup
-                </Button>
-              </DialogFooter>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* AlertDialog Konfirmasi Hapus */}
-      <AlertDialog
-        open={Boolean(deletingEvidence)}
-        onOpenChange={(open) => {
-          if (!open) setDeletingEvidence(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Hapus Bukti Kecurangan?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Catatan insiden untuk <strong>PC {deletingEvidence?.seatNumber}</strong> di ruangan{' '}
-              {deletingEvidence?.roomName} beserta file screenshot di Supabase Storage akan dihapus permanen.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isDeleting}>Batal</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={isDeleting}
-              onClick={handleConfirmDelete}
-              variant="destructive"
-            >
-              {isDeleting ? 'Menghapus...' : 'Hapus Permanen'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* AlertDialog Konfirmasi Hapus Massal */}
-      <AlertDialog
-        open={isBulkDeleteOpen}
-        onOpenChange={(open) => {
-          if (!isBulkDeleting) setIsBulkDeleteOpen(open);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Hapus {activeSelectedCount} Bukti Kecurangan?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Sebanyak <strong>{activeSelectedCount}</strong> catatan insiden beserta file
-              screenshot terkait di Supabase Storage akan dihapus permanen dan tidak dapat
-              dikembalikan.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isBulkDeleting}>Batal</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={isBulkDeleting}
-              onClick={handleConfirmBulkDelete}
-              variant="destructive"
-            >
-              {isBulkDeleting ? 'Menghapus...' : `Hapus ${activeSelectedCount} Item`}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* AlertDialog Konfirmasi Hapus Log per Ruangan */}
-      <AlertDialog
-        open={isRoomDeleteOpen}
-        onOpenChange={(open) => {
-          if (!isRoomDeleting) setIsRoomDeleteOpen(open);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Hapus Semua Log Ruangan {selectedRoomName}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Seluruh catatan log kecurangan beserta file screenshot di ruangan{' '}
-              <strong>{selectedRoomName}</strong> akan dihapus permanen dan tidak dapat
-              dikembalikan.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isRoomDeleting}>Batal</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={isRoomDeleting}
-              onClick={handleConfirmRoomBulkDelete}
-              variant="destructive"
-            >
-              {isRoomDeleting ? 'Menghapus...' : 'Hapus Log Ruangan'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* AlertDialog Konfirmasi Validasi AI Semua Log */}
-      <AlertDialog
-        open={isAiValidateAllOpen}
-        onOpenChange={(open) => {
-          if (!isAiValidatingAll) setIsAiValidateAllOpen(open);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Validasi {selectedRoomFilter !== 'ALL' ? `Log Ruangan ${selectedRoomName}` : 'Semua Log'} dengan AI?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              Seluruh log kecurangan
-              {selectedRoomFilter !== 'ALL' ? (
-                <>
-                  {' '}
-                  di ruangan <strong>{selectedRoomName}</strong>
-                </>
-              ) : (
-                ''
-              )}{' '}
-              akan dimasukkan ulang ke antrean AI (<em>Menganalisis</em>) untuk diklasifikasikan
-              ulang menggunakan model vision dan knowledge base terbaru.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isAiValidatingAll}>Batal</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={isAiValidatingAll}
-              onClick={handleConfirmAiValidateAll}
-            >
-              {isAiValidatingAll ? 'Mengantrekan...' : 'Ya, Validasi Semua'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {(Boolean(selectedEvidence) ||
+        Boolean(deletingEvidence) ||
+        isBulkDeleteOpen ||
+        isRoomDeleteOpen ||
+        isAiValidateAllOpen) && (
+        <EvidenceDialogs
+          selectedEvidence={selectedEvidence}
+          onClosePreview={() => setSelectedEvidence(null)}
+          deletingEvidence={deletingEvidence}
+          onSetDeletingEvidence={setDeletingEvidence}
+          isDeleting={isDeleting}
+          onConfirmDelete={handleConfirmDelete}
+          isBulkDeleteOpen={isBulkDeleteOpen}
+          onSetBulkDeleteOpen={setIsBulkDeleteOpen}
+          isBulkDeleting={isBulkDeleting}
+          activeSelectedCount={activeSelectedCount}
+          onConfirmBulkDelete={handleConfirmBulkDelete}
+          isRoomDeleteOpen={isRoomDeleteOpen}
+          onSetRoomDeleteOpen={setIsRoomDeleteOpen}
+          isRoomDeleting={isRoomDeleting}
+          selectedRoomFilter={selectedRoomFilter}
+          selectedRoomName={selectedRoomName}
+          onConfirmRoomBulkDelete={handleConfirmRoomBulkDelete}
+          isAiValidateAllOpen={isAiValidateAllOpen}
+          onSetAiValidateAllOpen={setIsAiValidateAllOpen}
+          isAiValidatingAll={isAiValidatingAll}
+          onConfirmAiValidateAll={handleConfirmAiValidateAll}
+          markingIds={markingIds}
+          triagingIds={triagingIds}
+          onToggleMark={(item) => void handleToggleMark(item)}
+          onTriage={(item, status) => void handleTriage(item, status)}
+        />
+      )}
     </div>
   );
 }

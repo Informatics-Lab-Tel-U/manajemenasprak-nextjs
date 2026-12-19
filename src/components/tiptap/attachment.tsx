@@ -285,7 +285,7 @@ export function AttachmentNodeView(props: any) {
                         id="att-type"
                         value={fileType}
                         onChange={(e) => handleFieldChange('fileType', e.target.value)}
-                        placeholder="Contoh: Document · PDF"
+                        placeholder="Contoh: Document - PDF"
                         className="h-8 text-xs"
                       />
                     </div>

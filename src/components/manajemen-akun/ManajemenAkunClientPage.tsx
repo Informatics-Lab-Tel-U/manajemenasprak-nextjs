@@ -180,7 +180,7 @@ export function ManajemenAkunClientPage({
                     variant="secondary"
                     className="px-1.5"
                   >
-                    {appTitle} · {roleTitle}
+                    {appTitle} - {roleTitle}
                   </Badge>
                 );
               })}

@@ -387,7 +387,7 @@ export default function AsprakImportCSVModal({
             <Upload size={18} />
             Import CSV Asprak
             {step === 'preview' && (
-              <span className="text-sm font-normal text-muted-foreground ml-2">· Preview</span>
+              <span className="text-sm font-normal text-muted-foreground ml-2">- Preview</span>
             )}
           </DialogTitle>
 

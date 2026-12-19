@@ -291,7 +291,7 @@ export default function PelanggaranForm({
                   <div className="leading-tight min-w-0">
                     <div className="text-sm font-medium truncate">{a.nama_lengkap}</div>
                     <div className="text-xs text-muted-foreground">
-                      {a.kode} · {a.nim}
+                      {a.kode} - {a.nim}
                     </div>
                   </div>
                 </div>
@@ -373,7 +373,7 @@ export default function PelanggaranForm({
                     {substitute ? (
                       <div className="flex flex-col">
                         <span className="font-semibold text-amber-600">
-                          {substitute.hari} · {substitute.jam}
+                          {substitute.hari} - {substitute.jam}
                         </span>
                         <span className="text-[10px] opacity-80">
                           (
@@ -388,7 +388,7 @@ export default function PelanggaranForm({
                       </div>
                     ) : (
                       <div>
-                        {j.hari} · {j.jam}
+                        {j.hari} - {j.jam}
                       </div>
                     )}
                   </div>
@@ -565,7 +565,7 @@ export default function PelanggaranForm({
                               );
                               return sub ? (
                                 <span className="text-amber-600 font-semibold">
-                                  ({sub.hari} · PENGGANTI)
+                                  ({sub.hari} - PENGGANTI)
                                 </span>
                               ) : (
                                 `(${selectedJadwal.hari})`

@@ -637,7 +637,7 @@ export default function JadwalClientPage({
               <div className="flex items-center gap-1.5 sm:ml-auto text-foreground">
                 <Pencil className="size-3" aria-hidden="true" />
                 <span>
-                  Seret sel untuk pindah · ikon duplikat di pojok kanan · tombol + untuk tambah
+                  Seret sel untuk pindah - ikon duplikat di pojok kanan - tombol + untuk tambah
                 </span>
               </div>
             )}

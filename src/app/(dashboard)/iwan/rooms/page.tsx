@@ -729,7 +729,7 @@ export default function IwanRoomsPage() {
                         <Tooltip key={seatNum}>
                           <TooltipTrigger asChild>{tile}</TooltipTrigger>
                           <TooltipContent>
-                            {dev.label} ·{' '}
+                            {dev.label} -{' '}
                             {seatEvidence
                               ? 'Kecurangan terdeteksi (Klik untuk bukti)'
                               : DEVICE_STATUS_LABEL[dev.computedStatus]}
@@ -828,7 +828,7 @@ export default function IwanRoomsPage() {
         <DialogContent className="grid max-h-[95vh] w-[95vw] max-w-[95vw] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-[95vw]">
           <DialogHeader>
             <DialogTitle className="tabular-nums">
-              Bukti Kecurangan · {selectedEvidence?.roomName} · PC{' '}
+              Bukti Kecurangan - {selectedEvidence?.roomName} - PC{' '}
               {selectedEvidence ? String(selectedEvidence.seatNumber) : ''}
             </DialogTitle>
           </DialogHeader>

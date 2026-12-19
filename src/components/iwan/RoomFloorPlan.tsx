@@ -332,7 +332,7 @@ export function RoomFloorPlan({
                 <Tooltip key={seatNumber}>
                   <TooltipTrigger asChild>{node}</TooltipTrigger>
                 <TooltipContent>
-                  {dev.label} ·{' '}
+                  {dev.label} -{' '}
                   {seatEvidence
                     ? 'Kecurangan terdeteksi (Klik untuk bukti)'
                     : STATUS_LABEL[dev.computedStatus]}

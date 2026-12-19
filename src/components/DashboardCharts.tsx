@@ -163,7 +163,7 @@ function EvidenceListRow({
         >
           <div className="min-w-0 flex-1 space-y-0.5">
             <p className="text-sm font-medium text-foreground truncate">
-              {item.roomName} · {item.deviceLabel} (Kursi {item.seatNumber})
+              {item.roomName} - {item.deviceLabel} (Kursi {item.seatNumber})
             </p>
             <p className="text-xs text-muted-foreground truncate">{item.windowTitle}</p>
           </div>
@@ -518,7 +518,7 @@ export default function DashboardCharts({
                 Jadwal Hari Ini
               </CardTitle>
               <CardDescription className="text-xs">
-                {term ? `Term ${term}` : 'Semua term'} ·{' '}
+                {term ? `Term ${term}` : 'Semua term'} -{' '}
                 {processedJadwalList.length} kelas ({programType === 'REGULER' ? 'Reguler' : 'PJJ'})
               </CardDescription>
             </div>

@@ -407,9 +407,9 @@ export default function IwanDomainReviewPage() {
             ) : pipelineStatus.pendingCount > 0 ? (
               `${pipelineStatus.pendingCount} domain menunggu worker`
             ) : pipelineStatus.failedCount > 0 ? (
-              `Idle · ${pipelineStatus.failedCount} gagal`
+              `Idle - ${pipelineStatus.failedCount} gagal`
             ) : (
-              'Idle · tidak ada antrean'
+              'Idle - tidak ada antrean'
             )
           }
           loading={isLoading && rows.length === 0}
@@ -712,11 +712,6 @@ export default function IwanDomainReviewPage() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end sm:gap-0">
               <div className="order-3 flex w-full items-center justify-center text-sm font-medium tabular-nums sm:order-none sm:w-auto sm:min-w-[120px]">
                 Halaman {safePage} dari {totalPages}
-                {filteredTotal > 0 && (
-                  <span className="ml-1.5 font-normal text-muted-foreground">
-                    ({filteredTotal} domain)
-                  </span>
-                )}
               </div>
               <div className="order-2 flex justify-between gap-2 sm:order-none sm:ml-4 sm:justify-end sm:gap-2">
                 <Button

@@ -193,7 +193,7 @@ export function useIwanEvidenceRealtime({
   const resolvedPageSize = pageSize ?? limit;
   const [logs, setLogs] = React.useState<EvidenceLogItem[]>([]);
   const [totalCount, setTotalCount] = React.useState(0);
-  const [totalPages, setTotalPages] = React.useState(1);
+  const totalPages = Math.max(1, Math.ceil(totalCount / resolvedPageSize));
   const [recentInsertIds, setRecentInsertIds] = React.useState<Set<string>>(() => new Set());
   const [isLoading, setIsLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -213,7 +213,7 @@ export function useIwanEvidenceRealtime({
         : controller.signal;
 
       try {
-        const { items, totalCount: nextCount, totalPages: nextPages } = await fetchEvidenceRows(
+        const { items, totalCount: nextCount } = await fetchEvidenceRows(
           roomId,
           page,
           resolvedPageSize,
@@ -226,7 +226,6 @@ export function useIwanEvidenceRealtime({
           knownIdsRef.current = new Set(items.map((item) => item.id));
           setLogs(items);
           setTotalCount(nextCount);
-          setTotalPages(nextPages);
           setLoadError(null);
           setLastUpdated(Date.now());
         }
@@ -249,12 +248,11 @@ export function useIwanEvidenceRealtime({
     if (!autoFetch) return;
     const controller = new AbortController();
     fetchEvidenceRows(roomId, page, resolvedPageSize, searchQuery, markedOnly, reviewStatus, controller.signal)
-      .then(({ items, totalCount: nextCount, totalPages: nextPages }) => {
+      .then(({ items, totalCount: nextCount }) => {
         if (controller.signal.aborted) return;
         knownIdsRef.current = new Set(items.map((item) => item.id));
         setLogs(items);
         setTotalCount(nextCount);
-        setTotalPages(nextPages);
         setLoadError(null);
         setLastUpdated(Date.now());
         setIsLoading(false);
@@ -274,6 +272,23 @@ export function useIwanEvidenceRealtime({
     loadEvidenceLogsRef.current = loadEvidenceLogs;
   }, [loadEvidenceLogs]);
 
+  const filterStateRef = React.useRef({
+    page,
+    pageSize: resolvedPageSize,
+    markedOnly,
+    reviewStatus,
+    searchQuery,
+  });
+  React.useEffect(() => {
+    filterStateRef.current = {
+      page,
+      pageSize: resolvedPageSize,
+      markedOnly,
+      reviewStatus,
+      searchQuery,
+    };
+  }, [page, resolvedPageSize, markedOnly, reviewStatus, searchQuery]);
+
   // Supabase Realtime subscription (0 CF Workers requests)
   React.useEffect(() => {
     if (!enabled) return;
@@ -281,6 +296,17 @@ export function useIwanEvidenceRealtime({
     const supabase = createClient();
     let activeChannel: ReturnType<typeof supabase.channel> | null = null;
     let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const matchesStatusFilter = (rowStatus: string, filter: string) => {
+      if (!filter || filter === 'ALL') return true;
+      if (filter === 'ACTIVE') {
+        return ['confirmed_cheat', 'uncertain', 'pending', 'ai_reviewing'].includes(rowStatus);
+      }
+      if (filter === 'pending') {
+        return rowStatus === 'pending' || rowStatus === 'ai_reviewing';
+      }
+      return rowStatus === filter;
+    };
 
     const scheduleReload = () => {
       if (reloadTimer) clearTimeout(reloadTimer);
@@ -321,6 +347,14 @@ export function useIwanEvidenceRealtime({
             ...(filter ? { filter } : {}),
           },
           (payload) => {
+            const {
+              page: activePage,
+              pageSize: activePageSize,
+              markedOnly: activeMarkedOnly,
+              reviewStatus: activeReviewStatus,
+              searchQuery: activeSearch,
+            } = filterStateRef.current;
+
             if (payload.eventType === 'INSERT' && payload.new) {
               const newItem = mapEvidenceRow(payload.new as Record<string, unknown>);
               setRecentInsertIds((prev) => new Set(prev).add(newItem.id));
@@ -337,10 +371,58 @@ export function useIwanEvidenceRealtime({
               }, 3000);
               highlightTimers.current.set(newItem.id, timer);
               setLastUpdated(Date.now());
-              scheduleReload();
-            } else if (payload.eventType === 'UPDATE' || payload.eventType === 'DELETE') {
+
+              const passesFlags =
+                (!activeMarkedOnly || newItem.isMarked) &&
+                matchesStatusFilter(newItem.reviewStatus, activeReviewStatus);
+              if (!passesFlags) return;
+
+              if (activePage === 1 && !activeSearch.trim()) {
+                setLogs((prev) => {
+                  if (prev.some((row) => row.id === newItem.id)) return prev;
+                  knownIdsRef.current.add(newItem.id);
+                  return [newItem, ...prev].slice(0, activePageSize);
+                });
+                setTotalCount((prev) => prev + 1);
+              } else if (!activeSearch.trim()) {
+                setTotalCount((prev) => prev + 1);
+              } else {
+                scheduleReload();
+              }
+            } else if (payload.eventType === 'UPDATE' && payload.new) {
+              const updatedItem = mapEvidenceRow(payload.new as Record<string, unknown>);
+              const isVisibleOnPage = knownIdsRef.current.has(updatedItem.id);
+              const passesFilter =
+                (!activeMarkedOnly || updatedItem.isMarked) &&
+                matchesStatusFilter(updatedItem.reviewStatus, activeReviewStatus);
+
               setLastUpdated(Date.now());
-              scheduleReload();
+              if (isVisibleOnPage && passesFilter) {
+                setLogs((prev) =>
+                  prev.map((row) => (row.id === updatedItem.id ? { ...row, ...updatedItem } : row)),
+                );
+              } else if (isVisibleOnPage && !passesFilter) {
+                knownIdsRef.current.delete(updatedItem.id);
+                setLogs((prev) => prev.filter((row) => row.id !== updatedItem.id));
+                setTotalCount((prev) => Math.max(0, prev - 1));
+                scheduleReload();
+              } else if (!isVisibleOnPage && passesFilter && activePage === 1 && !activeSearch.trim()) {
+                scheduleReload();
+              }
+            } else if (payload.eventType === 'DELETE') {
+              const deletedId = String((payload.old as Record<string, unknown> | null)?.id ?? '');
+              setLastUpdated(Date.now());
+              if (!deletedId) {
+                scheduleReload();
+                return;
+              }
+              const wasVisible = knownIdsRef.current.has(deletedId);
+              if (wasVisible) {
+                knownIdsRef.current.delete(deletedId);
+                setLogs((prev) => prev.filter((row) => row.id !== deletedId));
+                setTotalCount((prev) => Math.max(0, prev - 1));
+                scheduleReload();
+              }
             }
           },
         )

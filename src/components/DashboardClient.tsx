@@ -112,7 +112,7 @@ export default function DashboardClient({
             Beranda
           </h1>
           <p className="text-sm text-muted-foreground" suppressHydrationWarning>
-            Modul {activeModul} · {todayLabel}, {formattedDate}
+            Modul {activeModul} - {todayLabel}, {formattedDate}
           </p>
         </div>
 
