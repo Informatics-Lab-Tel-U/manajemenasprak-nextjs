@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
 import { AlertCircle, ChevronDownIcon, Loader2 } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -410,11 +410,12 @@ export default function PresensiGeneratorClient() {
             />
 
             {!state.isWeightValid && state.totalWeight > 0 && (
-              <Alert variant="destructive">
+              <Alert variant="destructive" className="py-2.5">
                 <AlertCircle className="h-4 w-4" />
-                <AlertTitle className="font-semibold">Bobot belum 100%</AlertTitle>
-                <AlertDescription className="text-xs">
-                  Total saat ini <strong>{state.totalWeight}%</strong>. Pastikan komponen angka berjumlah tepat <strong>100%</strong>.
+                <AlertDescription className="text-xs tabular-nums">
+                  {state.totalWeight < 100
+                    ? `Total bobot harus 100% (kurang ${Number((100 - state.totalWeight).toFixed(1))}%)`
+                    : `Total bobot harus 100% (lebih ${Number((state.totalWeight - 100).toFixed(1))}%)`}
                 </AlertDescription>
               </Alert>
             )}
