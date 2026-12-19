@@ -39,14 +39,14 @@ export default async function WebConfigPage() {
   return (
     <Suspense 
       fallback={
-        <div className="p-8 max-w-4xl space-y-6">
+        <div className="max-w-4xl space-y-4">
           <Skeleton className="h-10 w-64" />
           <Skeleton className="h-4 w-96" />
           <Skeleton className="h-32 w-full mt-8" />
         </div>
       }
     >
-      <div className="container mx-auto max-w-[2000px] 2xl:px-8 relative flex flex-col gap-6">
+      <div className="container mx-auto max-w-[2000px] 2xl:px-8 relative flex flex-col gap-4">
         <WebConfigClientPage 
           initialTerms={terms} 
           initialActiveTerm={activeTerm} 

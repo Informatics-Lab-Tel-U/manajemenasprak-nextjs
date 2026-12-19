@@ -99,7 +99,7 @@ function TablePagination({
   onPageSizeChange,
 }: TablePaginationProps) {
   return (
-    <div className="mt-4 flex flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-0">
+    <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-0">
       <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
         <p className="text-sm font-medium whitespace-nowrap">Baris per halaman</p>
         <Select
@@ -589,7 +589,7 @@ function IwanBlocklistContent() {
   };
 
   return (
-    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-4">
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
@@ -695,7 +695,7 @@ function IwanBlocklistContent() {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="manual" className="space-y-4">
+        <TabsContent value="manual" className="mt-0 space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="relative w-full sm:max-w-sm">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -912,7 +912,7 @@ function IwanBlocklistContent() {
           />
         </TabsContent>
 
-        <TabsContent value="feed" className="space-y-4">
+        <TabsContent value="feed" className="mt-0 space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="relative w-full sm:max-w-sm">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -1023,7 +1023,7 @@ function IwanBlocklistContent() {
           />
         </TabsContent>
 
-        <TabsContent value="learning" className="space-y-4">
+        <TabsContent value="learning" className="mt-0 space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="relative w-full sm:max-w-sm">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -1439,7 +1439,7 @@ export default function IwanBlocklistPage() {
   return (
     <React.Suspense
       fallback={
-        <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
+        <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-4">
           <div className="h-36 flex items-center justify-center text-sm text-muted-foreground">
             Memuat daftar blokir...
           </div>

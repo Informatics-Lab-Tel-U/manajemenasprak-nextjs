@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 const PresensiGeneratorClient = dynamic(() => import('./PresensiGeneratorClient'), {
   ssr: false,
   loading: () => (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-4">
       <Card className="bg-transparent shadow-none border-border">
         <CardHeader>
           <Skeleton className="h-6 w-60" />

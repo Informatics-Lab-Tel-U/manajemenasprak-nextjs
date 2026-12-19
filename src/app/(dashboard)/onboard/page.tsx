@@ -164,7 +164,7 @@ export default function OnboardHubPage() {
   ];
 
   return (
-    <div className="container mx-auto max-w-[2000px] space-y-6 2xl:px-8">
+    <div className="container mx-auto max-w-[2000px] space-y-4 2xl:px-8">
       <div>
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
           Setup Tahun Ajaran

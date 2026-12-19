@@ -62,7 +62,7 @@ export default function PresensiGeneratorClient() {
   };
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-4">
       {/* Step 1: File & Praktikum Config */}
       <Card className="bg-transparent shadow-none border-border">
         <CardHeader>

@@ -43,8 +43,8 @@ export default async function ManagePostPage() {
   }
 
   return (
-    <div className="container mx-auto max-w-[2000px] 2xl:px-8 relative space-y-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 relative space-y-4">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">Semua Post</h1>
           <p className="text-sm text-muted-foreground mt-0.5">Manajemen konten artikel dan pengumuman lab.</p>

@@ -47,7 +47,7 @@ function JadwalTableSkeleton() {
 
 export default function JadwalLoading() {
   return (
-    <div className="container mx-auto max-w-[2000px] 2xl:px-8 relative space-y-6">
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 relative space-y-4">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full md:w-auto">
           <div>

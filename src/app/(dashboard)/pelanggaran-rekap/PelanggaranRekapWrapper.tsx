@@ -11,7 +11,7 @@ interface Props {
 
 function RekapLoading() {
   return (
-    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-4">
       {/* Header Skeleton */}
       <div className="flex flex-col gap-2">
         <Skeleton className="h-9 w-64 2xl:h-10" />

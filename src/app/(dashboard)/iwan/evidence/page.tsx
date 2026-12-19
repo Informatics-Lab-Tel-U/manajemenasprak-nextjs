@@ -473,7 +473,7 @@ function IwanEvidenceContent() {
   }, [currentPage, totalPages]);
 
   return (
-    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-5">
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-4">
       {/* Header */}
       <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">Log Kecurangan</h1>
@@ -887,7 +887,7 @@ function IwanEvidenceContent() {
       )}
 
       {/* Pagination Controls */}
-      <div className="mt-4 flex flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-0">
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-0">
         <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
           <p className="text-sm font-medium whitespace-nowrap">Baris per halaman</p>
           <Select
@@ -984,7 +984,7 @@ export default function IwanEvidencePage() {
   return (
     <React.Suspense
       fallback={
-        <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
+        <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-4">
           <div className="h-36 flex items-center justify-center text-sm text-muted-foreground">
             Memuat halaman log kecurangan...
           </div>

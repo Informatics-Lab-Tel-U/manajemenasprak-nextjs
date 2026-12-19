@@ -104,7 +104,7 @@ export default function DashboardClient({
   const ringOffset = RING_CIRCUMFERENCE * (1 - onlinePercent / 100);
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="space-y-4">
       <BirthdayConfetti />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">

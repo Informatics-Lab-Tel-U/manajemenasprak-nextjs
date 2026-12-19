@@ -385,9 +385,9 @@ export default function IwanRoomsPage() {
   const onlineDeviceCount = devices.filter((d) => d.computedStatus !== 'offline').length;
 
   return (
-    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-4">
       {/* Header */}
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">Ruangan &amp; Sesi</h1>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -484,7 +484,7 @@ export default function IwanRoomsPage() {
       ) : (
         <>
           {/* Pemilih ruangan */}
-          <div className="mb-6 flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <ToggleGroup
               type="single"
               value={selectedRoomId}

@@ -3,7 +3,7 @@ import { MataKuliahCardSkeleton } from '@/components/mata-kuliah/MataKuliahList'
 
 export default function MataKuliahLoading() {
   return (
-    <div className="container mx-auto max-w-[2000px] 2xl:px-8 relative space-y-6">
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 relative space-y-4">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div className="space-y-2">
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">Mata Kuliah</h1>
@@ -21,7 +21,7 @@ export default function MataKuliahLoading() {
         <Skeleton className="h-9 w-full sm:max-w-sm" />
       </div>
 
-      <div className="space-y-8">
+      <div className="space-y-4">
         {[1, 2].map((i) => (
           <div key={i} className="space-y-4">
             <div className="flex items-center justify-between gap-2 border-b pb-2">

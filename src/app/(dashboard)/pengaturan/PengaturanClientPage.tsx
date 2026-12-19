@@ -372,7 +372,7 @@ export default function DatabaseClientPage({
   };
 
   return (
-    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-4">
       {/* Page Header */}
       <header className="pb-6 border-b border-border/50">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">Pengaturan</h1>

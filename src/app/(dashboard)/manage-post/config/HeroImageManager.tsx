@@ -284,7 +284,7 @@ export default function HeroImageManager({ initialData }: HeroImageManagerProps)
         </Button>
       </div>
 
-      <div className="p-6 space-y-6">
+      <div className="p-4 space-y-4">
         {images.length === 0 ? (
           <div className="text-center py-12 border border-dashed border-border rounded-lg bg-muted/10">
             <p className="text-sm text-muted-foreground">Belum ada slide gambar yang ditambahkan.</p>
@@ -293,7 +293,7 @@ export default function HeroImageManager({ initialData }: HeroImageManagerProps)
             </Button>
           </div>
         ) : (
-          <div className="space-y-6">
+          <div className="space-y-4">
             {images.map((item, index) => (
               <div
                 key={item.id}

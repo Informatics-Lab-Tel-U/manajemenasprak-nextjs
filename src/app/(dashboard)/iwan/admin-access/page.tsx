@@ -459,7 +459,7 @@ export default function IwanAdminAccessPage() {
   );
 
   return (
-    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-4">
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>

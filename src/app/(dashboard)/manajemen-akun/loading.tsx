@@ -16,7 +16,7 @@ const TABLE_EDGE_PADDING =
 
 export default function ManajemenAkunLoading() {
   return (
-    <div className="container mx-auto max-w-[2000px] 2xl:px-8 relative space-y-6">
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 relative space-y-4">
       {/* Header */}
       <div className="flex justify-between items-center">
         <div>

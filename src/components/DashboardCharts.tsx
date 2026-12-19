@@ -78,10 +78,10 @@ function normalizeLayoutState(raw: unknown): DashboardLayoutState {
 
 const MONO_CHART_SHADES = [
   'var(--foreground)',
-  'var(--chart-2)',
-  'var(--chart-1)',
-  'var(--chart-3)',
-  'var(--chart-4)',
+  'color-mix(in oklch, var(--foreground) 72%, var(--background))',
+  'color-mix(in oklch, var(--foreground) 52%, var(--background))',
+  'color-mix(in oklch, var(--foreground) 34%, var(--background))',
+  'color-mix(in oklch, var(--foreground) 20%, var(--background))',
 ];
 
 // 1 kode = 1 kotak penuh. 2 kode = sejajar. 3-4 kode = 2 kolom. 5-6 kode = 3 kolom.
@@ -427,11 +427,11 @@ export default function DashboardCharts({
     ? 'w-full lg:table-fixed border-collapse text-sm'
     : 'w-full border-collapse text-sm';
   const thPenjagaanClass = isEvidenceDocked
-    ? 'p-2 border-r-0 text-center font-bold w-[96px] xl:w-[108px] text-xs uppercase text-muted-foreground bg-transparent leading-tight'
-    : 'p-2 border-r-0 text-center font-bold min-w-[120px] text-xs uppercase text-muted-foreground bg-transparent leading-tight';
+    ? 'p-2 border-r-0 text-center font-bold w-[96px] xl:w-[108px] text-xs text-muted-foreground bg-transparent leading-tight'
+    : 'p-2 border-r-0 text-center font-bold min-w-[120px] text-xs text-muted-foreground bg-transparent leading-tight';
   const thSesiClass = isEvidenceDocked
-    ? 'p-2 border-r border-l border-border text-center font-bold w-[64px] xl:w-[70px] whitespace-nowrap text-xs 2xl:text-sm uppercase text-muted-foreground'
-    : 'p-2 border-r border-l border-border text-center font-bold min-w-[60px] text-xs 2xl:text-sm uppercase text-muted-foreground';
+    ? 'p-2 border-r border-l border-border text-center font-bold w-[64px] xl:w-[70px] whitespace-nowrap text-xs 2xl:text-sm text-muted-foreground'
+    : 'p-2 border-r border-l border-border text-center font-bold min-w-[60px] text-xs 2xl:text-sm text-muted-foreground';
   const thRoomClass = isEvidenceDocked
     ? 'p-2 border-r border-border text-center font-bold min-w-0 truncate text-xs 2xl:text-sm'
     : 'p-2 border-r border-border text-center font-bold min-w-[120px] whitespace-nowrap text-xs 2xl:text-sm';
@@ -729,7 +729,7 @@ export default function DashboardCharts({
                                           <Tooltip key={j.id}>
                                             <TooltipTrigger asChild>
                                               <div
-                                                className="relative flex min-w-0 flex-1 items-center justify-center overflow-hidden p-1 text-[10px] sm:text-xs 2xl:text-sm font-bold text-white cursor-default transition-all hover:brightness-110"
+                                                className="relative flex min-w-0 flex-1 items-center justify-center overflow-hidden p-1 text-[10px] sm:text-xs 2xl:text-sm font-bold text-white cursor-default transition-[filter] hover:brightness-110"
                                                 style={{ backgroundColor: tileColor }}
                                                 aria-label={
                                                   isHadir
@@ -1355,7 +1355,7 @@ export default function DashboardCharts({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Row 2: Matriks Jadwal (Full-width or Proportional 2-Column with Log Kecurangan) */}
       {isEvidenceDocked ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-stretch">

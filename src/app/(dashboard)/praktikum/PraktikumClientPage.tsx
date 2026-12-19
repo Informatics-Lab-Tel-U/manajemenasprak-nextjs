@@ -115,8 +115,8 @@ export default function PraktikumClientPage({
   const isLoading = loadingList;
 
   return (
-    <div className="container mx-auto max-w-[2000px] relative space-y-6 2xl:px-8">
-      <header className="mb-6">
+    <div className="container mx-auto max-w-[2000px] relative space-y-4 2xl:px-8">
+      <header>
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div>
             <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">Data Praktikum</h1>
@@ -144,14 +144,14 @@ export default function PraktikumClientPage({
         </div>
       </header>
 
-      <div className="mb-8">
+      <div>
         <AsprakFilters
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           hideSearch={true}
         />
 
-        <div className="mt-6">
+        <div className="mt-4">
           <PraktikumList
             praktikums={filteredList}
             loading={isLoading}

@@ -394,9 +394,9 @@ export default function AsprakClientPage({
   }, [asprakList, allAsprakData, viewMode, searchQuery]);
 
   return (
-    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6" style={{ position: 'relative' }}>
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-4" style={{ position: 'relative' }}>
       {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">Daftar Asprak</h1>
           <p className="text-sm text-muted-foreground mt-0.5">Kelola daftar asisten praktikum</p>

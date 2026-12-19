@@ -3,8 +3,8 @@ import { PraktikumCardSkeleton } from '@/components/praktikum/PraktikumList';
 
 export default function PraktikumLoading() {
   return (
-    <div className="container mx-auto max-w-[2000px] relative space-y-6 2xl:px-8">
-      <header className="mb-6">
+    <div className="container mx-auto max-w-[2000px] relative space-y-4 2xl:px-8">
+      <header>
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div className="space-y-2">
             <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">Data Praktikum</h1>
@@ -19,8 +19,8 @@ export default function PraktikumLoading() {
         </div>
       </header>
 
-      <div className="mb-8">
-        <div className="rounded-xl border border-border bg-transparent p-4 mb-6">
+      <div className="space-y-4">
+        <div className="rounded-xl border border-border bg-transparent p-4">
           <div className="flex flex-col sm:flex-row gap-4 items-center">
             <Skeleton className="h-10 w-full sm:w-[200px]" />
           </div>

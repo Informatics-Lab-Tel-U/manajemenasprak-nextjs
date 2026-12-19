@@ -3,7 +3,7 @@ import { TableSkeleton } from '@/components/ui/TableSkeleton';
 
 export default function AsprakLoading() {
   return (
-    <div className="container mx-auto max-w-[2000px] 2xl:px-8 relative space-y-6">
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 relative space-y-4">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div className="space-y-2">
           <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">Daftar Asprak</h1>
@@ -17,7 +17,7 @@ export default function AsprakLoading() {
       </div>
 
       <div className="w-full">
-        <div className="flex gap-4 mb-6 border-b pb-2">
+        <div className="flex gap-4 border-b pb-2">
           <Skeleton className="h-8 w-24 rounded-sm" />
           <Skeleton className="h-8 w-24 rounded-sm" />
         </div>

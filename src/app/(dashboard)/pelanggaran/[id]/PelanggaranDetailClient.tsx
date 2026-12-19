@@ -367,7 +367,7 @@ export default function PelanggaranDetailClient({
 
   if (!mounted) {
     return (
-      <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6">
+      <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Skeleton className="size-9 rounded-md" />
@@ -390,7 +390,7 @@ export default function PelanggaranDetailClient({
   }
 
   return (
-    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-6 pb-8">
+    <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-4">
       {/* Delete confirmation dialog */}
       <AlertDialog
         open={!!violationToDelete}
@@ -582,7 +582,7 @@ export default function PelanggaranDetailClient({
       </div>
 
       {/* Dual table layout */}
-      <div className="space-y-6">
+      <div className="space-y-4">
         {/* Violation Log Table */}
         <div className="space-y-3">
           <h2 className="text-sm font-semibold text-foreground">Log Pelanggaran</h2>
