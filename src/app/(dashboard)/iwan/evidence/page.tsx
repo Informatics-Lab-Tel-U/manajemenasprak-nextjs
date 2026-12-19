@@ -755,7 +755,7 @@ function IwanEvidenceContent() {
                       </div>
                     ) : (
                       <div className="text-xs text-muted-foreground/70">
-                        Penghuni tidak terdata
+                        Praktikan tidak terdata
                       </div>
                     )}
                   </TableCell>
