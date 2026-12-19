@@ -490,28 +490,28 @@ export default function IwanAdminAccessPage() {
               </DialogTrigger>
               <DialogContent className="max-w-md">
                 <DialogHeader>
-                  <DialogTitle>Buat Kode Pairing IWAN Admin</DialogTitle>
+                  <DialogTitle>Buat Kode Admin</DialogTitle>
                 </DialogHeader>
                 <form onSubmit={handleCreateToken} className="space-y-4 py-2">
                   <div className="space-y-1.5">
-                    <Label htmlFor="admin-label">Label Laptop / Aslab</Label>
+                    <Label htmlFor="admin-label">Label Konsol</Label>
                     <Input
                       id="admin-label"
-                      placeholder="Contoh: Laptop Aslab Shift 1"
+                      placeholder="Laptop Aslab Shift 1"
                       value={newLabel}
                       onChange={(e) => setNewLabel(e.target.value)}
                       required
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>Scope Ruangan</Label>
+                    <Label>Ruangan</Label>
                     <div className="flex items-center gap-2">
                       <Checkbox
                         id="scope-all"
                         checked={scopeAll}
                         onCheckedChange={(checked) => setScopeAll(Boolean(checked))}
                       />
-                      <label htmlFor="scope-all" className="text-sm cursor-pointer">Akses Semua Ruangan</label>
+                      <label htmlFor="scope-all" className="text-sm cursor-pointer">Semua ruangan</label>
                     </div>
                     {!scopeAll && (
                       <div className="border rounded-md p-3 space-y-2 bg-muted/30 max-h-40 overflow-y-auto">
@@ -536,19 +536,19 @@ export default function IwanAdminAccessPage() {
                     )}
                   </div>
                   <div className="space-y-2">
-                    <Label>Izin Kontrol Perangkat</Label>
+                    <Label>Izin</Label>
                     <div className="border rounded-md p-3 space-y-2 bg-muted/30">
                       <div className="flex items-center gap-2">
                         <Checkbox id="create-can-broadcast" checked={newCanBroadcast} onCheckedChange={(c) => setNewCanBroadcast(Boolean(c))} />
-                        <label htmlFor="create-can-broadcast" className="text-sm cursor-pointer">Broadcast pesan ke layar PC</label>
+                        <label htmlFor="create-can-broadcast" className="text-sm cursor-pointer">Broadcast</label>
                       </div>
                       <div className="flex items-center gap-2">
                         <Checkbox id="create-can-attention" checked={newCanAttention} onCheckedChange={(c) => setNewCanAttention(Boolean(c))} />
-                        <label htmlFor="create-can-attention" className="text-sm cursor-pointer">Attention Screen (layar peringatan)</label>
+                        <label htmlFor="create-can-attention" className="text-sm cursor-pointer">Attention</label>
                       </div>
                       <div className="flex items-center gap-2">
                         <Checkbox id="create-can-lock" checked={newCanLock} onCheckedChange={(c) => setNewCanLock(Boolean(c))} />
-                        <label htmlFor="create-can-lock" className="text-sm cursor-pointer">Lock PC (kunci workstation)</label>
+                        <label htmlFor="create-can-lock" className="text-sm cursor-pointer">Lock PC</label>
                       </div>
                     </div>
                   </div>
@@ -719,28 +719,28 @@ export default function IwanAdminAccessPage() {
       <Dialog open={Boolean(editingToken)} onOpenChange={(open) => !open && setEditingToken(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Edit Konsol IWAN Admin</DialogTitle>
+            <DialogTitle>Edit Konsol Admin</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleUpdateToken} className="space-y-4 py-2">
             <div className="space-y-1.5">
-              <Label htmlFor="edit-admin-label">Label Konsol / Laptop Aslab</Label>
+              <Label htmlFor="edit-admin-label">Label Konsol</Label>
               <Input
                 id="edit-admin-label"
-                placeholder="Contoh: Laptop Aslab Shift 1"
+                placeholder="Laptop Aslab Shift 1"
                 value={editLabel}
                 onChange={(e) => setEditLabel(e.target.value)}
                 required
               />
             </div>
             <div className="space-y-2">
-              <Label>Scope Ruangan</Label>
+              <Label>Ruangan</Label>
               <div className="flex items-center gap-2">
                 <Checkbox
                   id="edit-scope-all"
                   checked={editScopeAll}
                   onCheckedChange={(checked) => setEditScopeAll(Boolean(checked))}
                 />
-                <label htmlFor="edit-scope-all" className="text-sm cursor-pointer">Akses Semua Ruangan</label>
+                <label htmlFor="edit-scope-all" className="text-sm cursor-pointer">Semua ruangan</label>
               </div>
               {!editScopeAll && (
                 <div className="border rounded-md p-3 space-y-2 bg-muted/30 max-h-40 overflow-y-auto">
@@ -765,19 +765,19 @@ export default function IwanAdminAccessPage() {
               )}
             </div>
             <div className="space-y-2">
-              <Label>Izin Kontrol Perangkat</Label>
+              <Label>Izin</Label>
               <div className="border rounded-md p-3 space-y-2 bg-muted/30">
                 <div className="flex items-center gap-2">
                   <Checkbox id="edit-can-broadcast" checked={editCanBroadcast} onCheckedChange={(c) => setEditCanBroadcast(Boolean(c))} />
-                  <label htmlFor="edit-can-broadcast" className="text-sm cursor-pointer">Broadcast pesan ke layar PC</label>
+                  <label htmlFor="edit-can-broadcast" className="text-sm cursor-pointer">Broadcast</label>
                 </div>
                 <div className="flex items-center gap-2">
                   <Checkbox id="edit-can-attention" checked={editCanAttention} onCheckedChange={(c) => setEditCanAttention(Boolean(c))} />
-                  <label htmlFor="edit-can-attention" className="text-sm cursor-pointer">Attention Screen (layar peringatan)</label>
+                  <label htmlFor="edit-can-attention" className="text-sm cursor-pointer">Attention</label>
                 </div>
                 <div className="flex items-center gap-2">
                   <Checkbox id="edit-can-lock" checked={editCanLock} onCheckedChange={(c) => setEditCanLock(Boolean(c))} />
-                  <label htmlFor="edit-can-lock" className="text-sm cursor-pointer">Lock PC (kunci workstation)</label>
+                  <label htmlFor="edit-can-lock" className="text-sm cursor-pointer">Lock PC</label>
                 </div>
               </div>
             </div>
