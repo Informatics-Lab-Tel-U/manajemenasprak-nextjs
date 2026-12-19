@@ -12,7 +12,7 @@ export default function PresensiPage() {
           <div>
             <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">Generator Presensi</h1>
             <p className="text-sm text-muted-foreground mt-0.5">
-              Buat template absensi asisten praktikum dalam format Excel secara otomatis.
+              Buat template presensi dan penilaian praktikum (.xlsx)
             </p>
           </div>
         </div>

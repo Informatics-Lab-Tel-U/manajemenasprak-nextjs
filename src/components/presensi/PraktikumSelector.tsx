@@ -29,7 +29,7 @@ export function PraktikumSelector({
 }: PraktikumSelectorProps) {
   return (
     <>
-      <div className="space-y-2">
+      <div className={availableJurusans.length > 0 ? 'space-y-1.5' : 'space-y-1.5 sm:col-span-2'}>
         <Label>Praktikum</Label>
         <Select
           value={selectedPraktikumId}
@@ -50,7 +50,7 @@ export function PraktikumSelector({
       </div>
 
       {availableJurusans.length > 0 && (
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           <Label>Jurusan</Label>
           <Select value={selectedJurusan} onValueChange={setSelectedJurusan}>
             <SelectTrigger className="w-full">
