@@ -36,6 +36,9 @@ export interface IwanAdminToken {
   label: string;
   scope_all: boolean;
   allowed_room_ids: string[];
+  can_broadcast?: boolean;
+  can_attention?: boolean;
+  can_lock?: boolean;
   is_paired: boolean;
   paired_at: string | null;
   last_used_at: string | null;

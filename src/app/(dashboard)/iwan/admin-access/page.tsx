@@ -48,6 +48,9 @@ interface AdminToken {
   label: string;
   scope_all: boolean;
   allowed_room_ids: string[];
+  can_broadcast?: boolean;
+  can_attention?: boolean;
+  can_lock?: boolean;
   is_paired: boolean;
   paired_at: string | null;
   last_used_at: string | null;
@@ -85,6 +88,9 @@ export default function IwanAdminAccessPage() {
   const [newLabel, setNewLabel] = React.useState('');
   const [scopeAll, setScopeAll] = React.useState(false);
   const [selectedRoomIds, setSelectedRoomIds] = React.useState<string[]>([]);
+  const [newCanBroadcast, setNewCanBroadcast] = React.useState(false);
+  const [newCanAttention, setNewCanAttention] = React.useState(false);
+  const [newCanLock, setNewCanLock] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
   const [generatedCodeResult, setGeneratedCodeResult] = React.useState<{
@@ -96,6 +102,9 @@ export default function IwanAdminAccessPage() {
   const [editLabel, setEditLabel] = React.useState('');
   const [editScopeAll, setEditScopeAll] = React.useState(false);
   const [editRoomIds, setEditRoomIds] = React.useState<string[]>([]);
+  const [editCanBroadcast, setEditCanBroadcast] = React.useState(false);
+  const [editCanAttention, setEditCanAttention] = React.useState(false);
+  const [editCanLock, setEditCanLock] = React.useState(false);
   const [deletingToken, setDeletingToken] = React.useState<AdminToken | null>(null);
   const [reissuingToken, setReissuingToken] = React.useState<AdminToken | null>(null);
 
@@ -154,7 +163,14 @@ export default function IwanAdminAccessPage() {
       const res = await fetch('/api/iwan/admin-tokens', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ label: newLabel.trim(), scopeAll, allowedRoomIds: scopeAll ? [] : selectedRoomIds }),
+        body: JSON.stringify({
+          label: newLabel.trim(),
+          scopeAll,
+          allowedRoomIds: scopeAll ? [] : selectedRoomIds,
+          canBroadcast: newCanBroadcast,
+          canAttention: newCanAttention,
+          canLock: newCanLock,
+        }),
       });
       const json = await res.json();
       if (json.ok && json.data) {
@@ -163,6 +179,9 @@ export default function IwanAdminAccessPage() {
         setNewLabel('');
         setScopeAll(false);
         setSelectedRoomIds([]);
+        setNewCanBroadcast(false);
+        setNewCanAttention(false);
+        setNewCanLock(false);
         await fetchData();
       } else {
         toast.error(json.error || 'Gagal membuat kode admin');
@@ -179,6 +198,9 @@ export default function IwanAdminAccessPage() {
     setEditLabel(tok.label);
     setEditScopeAll(tok.scope_all);
     setEditRoomIds(tok.allowed_room_ids ?? []);
+    setEditCanBroadcast(Boolean(tok.can_broadcast));
+    setEditCanAttention(Boolean(tok.can_attention));
+    setEditCanLock(Boolean(tok.can_lock));
   }
 
   async function handleUpdateToken(e: React.FormEvent) {
@@ -197,6 +219,9 @@ export default function IwanAdminAccessPage() {
           label: editLabel.trim(),
           scopeAll: editScopeAll,
           allowedRoomIds: editScopeAll ? [] : editRoomIds,
+          canBroadcast: editCanBroadcast,
+          canAttention: editCanAttention,
+          canLock: editCanLock,
         }),
       });
       const json = await res.json();
@@ -347,7 +372,12 @@ export default function IwanAdminAccessPage() {
                     </Badge>
                   </TableCell>
                   <TableCell>
-                    <Badge variant="outline" className="px-1.5 text-muted-foreground">{scopeDisplay}</Badge>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Badge variant="outline" className="px-1.5 text-muted-foreground">{scopeDisplay}</Badge>
+                      {tok.can_broadcast ? <Badge variant="secondary" className="px-1.5 text-[11px]">Broadcast</Badge> : null}
+                      {tok.can_attention ? <Badge variant="secondary" className="px-1.5 text-[11px]">Attention</Badge> : null}
+                      {tok.can_lock ? <Badge variant="secondary" className="px-1.5 text-[11px]">Lock</Badge> : null}
+                    </div>
                   </TableCell>
                   <TableCell>
                     {(() => {
@@ -504,6 +534,23 @@ export default function IwanAdminAccessPage() {
                         })}
                       </div>
                     )}
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Izin Kontrol Perangkat</Label>
+                    <div className="border rounded-md p-3 space-y-2 bg-muted/30">
+                      <div className="flex items-center gap-2">
+                        <Checkbox id="create-can-broadcast" checked={newCanBroadcast} onCheckedChange={(c) => setNewCanBroadcast(Boolean(c))} />
+                        <label htmlFor="create-can-broadcast" className="text-sm cursor-pointer">Broadcast pesan ke layar PC</label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Checkbox id="create-can-attention" checked={newCanAttention} onCheckedChange={(c) => setNewCanAttention(Boolean(c))} />
+                        <label htmlFor="create-can-attention" className="text-sm cursor-pointer">Attention Screen (layar peringatan)</label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Checkbox id="create-can-lock" checked={newCanLock} onCheckedChange={(c) => setNewCanLock(Boolean(c))} />
+                        <label htmlFor="create-can-lock" className="text-sm cursor-pointer">Lock PC (kunci workstation)</label>
+                      </div>
+                    </div>
                   </div>
                   <DialogFooter className="pt-2">
                     <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>Batal</Button>
@@ -716,6 +763,23 @@ export default function IwanAdminAccessPage() {
                   })}
                 </div>
               )}
+            </div>
+            <div className="space-y-2">
+              <Label>Izin Kontrol Perangkat</Label>
+              <div className="border rounded-md p-3 space-y-2 bg-muted/30">
+                <div className="flex items-center gap-2">
+                  <Checkbox id="edit-can-broadcast" checked={editCanBroadcast} onCheckedChange={(c) => setEditCanBroadcast(Boolean(c))} />
+                  <label htmlFor="edit-can-broadcast" className="text-sm cursor-pointer">Broadcast pesan ke layar PC</label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Checkbox id="edit-can-attention" checked={editCanAttention} onCheckedChange={(c) => setEditCanAttention(Boolean(c))} />
+                  <label htmlFor="edit-can-attention" className="text-sm cursor-pointer">Attention Screen (layar peringatan)</label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Checkbox id="edit-can-lock" checked={editCanLock} onCheckedChange={(c) => setEditCanLock(Boolean(c))} />
+                  <label htmlFor="edit-can-lock" className="text-sm cursor-pointer">Lock PC (kunci workstation)</label>
+                </div>
+              </div>
             </div>
             <DialogFooter className="pt-2">
               <Button type="button" variant="outline" onClick={() => setEditingToken(null)}>Batal</Button>
