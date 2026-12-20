@@ -1,5 +1,6 @@
 import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar';
 import { AppSidebar } from '@/components/layout/AppSidebar';
+import { AppBreadcrumb } from '@/components/layout/AppBreadcrumb';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { GlobalTermSelector } from '@/components/GlobalTermSelector';
 import { PlatformWatermark } from '@/components/brand/PlatformWatermark';
@@ -31,9 +32,9 @@ export default async function DashboardLayout({
         <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b px-2 sm:px-4 bg-background">
           <SidebarTrigger className="-ml-1" />
           <div className="h-4 w-px bg-border" />
-          <h1 className="text-base sm:text-lg font-semibold truncate flex-1">
-            Manajemen Asisten Praktikum
-          </h1>
+          <Suspense fallback={<div className="flex-1 min-w-0" />}>
+            <AppBreadcrumb />
+          </Suspense>
           <PlatformWatermark heightClass="h-6" className="hidden sm:inline-flex shrink-0 mr-1" />
           <GlobalTermSelector 
             availableTerms={availableTerms} 

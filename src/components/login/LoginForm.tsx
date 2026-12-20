@@ -127,11 +127,11 @@ export function LoginForm({ className, ...props }: React.ComponentProps<'div'>) 
       <div>
         <h2 className="text-2xl font-semibold tracking-tight">Selamat Datang</h2>
         <p className="text-sm text-muted-foreground mt-1">
-          Masuk untuk mengakses sistem manajemen asisten praktikum
+          Gunakan akun Microsoft atau email terdaftar.
         </p>
       </div>
 
-      <Card className="glass border-border/60 shadow-xl">
+      <Card className="bg-transparent border border-border shadow-none">
         <CardContent className="flex flex-col gap-5">
           {error && (
             <Alert variant="destructive">
@@ -140,34 +140,32 @@ export function LoginForm({ className, ...props }: React.ComponentProps<'div'>) 
             </Alert>
           )}
 
-          {/* Microsoft Single Sign-On Button */}
           <Button
             type="button"
             variant="outline"
             onClick={handleMicrosoftLogin}
             disabled={isLoading || isOAuthLoading}
-            className="w-full h-11 border-border/80 hover:bg-muted/50 font-medium flex items-center justify-center gap-3 transition-colors"
+            className="w-full"
           >
             {isOAuthLoading ? (
               <>
-                <Spinner className="h-4 w-4" />
+                <Spinner className="size-4" />
                 <span>Menghubungkan ke Microsoft...</span>
               </>
             ) : (
               <>
-                <Microsoft className="h-5 w-5" />
+                <Microsoft className="size-4" />
                 <span>Masuk dengan Akun Microsoft</span>
               </>
             )}
           </Button>
 
-          {/* Elegant Divider */}
           <div className="relative flex items-center justify-center">
-            <div className="border-t border-border/60 w-full" />
-            <span className="bg-card px-3 text-xs text-muted-foreground uppercase tracking-wider shrink-0">
-              atau masuk dengan
+            <div className="border-t border-border w-full" />
+            <span className="bg-background px-2 text-xs text-muted-foreground shrink-0">
+              Atau masuk dengan email
             </span>
-            <div className="border-t border-border/60 w-full" />
+            <div className="border-t border-border w-full" />
           </div>
 
           <form onSubmit={handleSubmit} method="POST" className="flex flex-col gap-4">
@@ -205,7 +203,6 @@ export function LoginForm({ className, ...props }: React.ComponentProps<'div'>) 
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
-                  tabIndex={-1}
                   aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -242,7 +239,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<'div'>) 
             <Button type="submit" disabled={isLoading || isOAuthLoading} className="w-full mt-2">
               {isLoading ? (
                 <>
-                  <Spinner className="mr-2 h-4 w-4" />
+                  <Spinner className="size-4" />
                   Memproses...
                 </>
               ) : (
