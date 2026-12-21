@@ -21,6 +21,8 @@ export interface PixelBackgroundProps extends React.ComponentProps<'div'> {
   logoSrc?: string;
   /** Optional vertical crop ratio (0..1) from the top to exclude text below a logo mark. */
   logoCropHeightRatio?: number;
+  /** Optional text formed dynamically out of the blue pixel wave. Supports "\n" for line breaks. */
+  pixelText?: string;
 }
 
 const DEFAULT_COLORS = ['#6366f1', '#3b82f6', '#0ea5e9'];
@@ -147,6 +149,70 @@ function sampleLogoToGrid(
   return result;
 }
 
+/**
+ * Rasterizes short text (supports "\n" line breaks) into centered grid coordinates
+ * with a normalized writing-order value (0..1) per tile so the blue wave can
+ * reveal each line sequentially from left to right.
+ */
+function sampleTextToGrid(text: string, cols: number, rows: number): Map<string, number> {
+  const result = new Map<string, number>();
+  const lines = text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length === 0 || cols < 12 || rows < 8) return result;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = cols;
+  canvas.height = rows;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return result;
+
+  const longestLine = Math.max(...lines.map((l) => l.length));
+  const maxByHeight = Math.floor((rows * 0.64) / lines.length);
+  const maxByWidth = Math.floor((cols * 0.86) / Math.max(1, longestLine * 0.68));
+  const fontSize = Math.max(8, Math.min(maxByHeight, maxByWidth));
+  const lineHeight = fontSize * 1.22;
+  const totalHeight = lineHeight * lines.length;
+  const startY = (rows - totalHeight) * 0.5 + lineHeight * 0.5;
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 ${fontSize}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`;
+
+  const lineShare = 1 / lines.length;
+
+  lines.forEach((line, lineIdx) => {
+    ctx.clearRect(0, 0, cols, rows);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(line, cols * 0.5, startY + lineIdx * lineHeight);
+
+    const data = ctx.getImageData(0, 0, cols, rows).data;
+    let minC = cols;
+    let maxC = -1;
+    const cells: Array<[number, number]> = [];
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (data[(r * cols + c) * 4 + 3] >= 135) {
+          cells.push([c, r]);
+          if (c < minC) minC = c;
+          if (c > maxC) maxC = c;
+        }
+      }
+    }
+
+    const span = Math.max(1, maxC - minC);
+    for (const [c, r] of cells) {
+      const withinLine = (c - minC) / span;
+      result.set(`${c},${r}`, lineIdx * lineShare + withinLine * lineShare);
+    }
+  });
+
+  return result;
+}
+
 export function PixelBackground({
   className,
   colors = DEFAULT_COLORS,
@@ -162,6 +228,7 @@ export function PixelBackground({
   radius = 140,
   logoSrc,
   logoCropHeightRatio = 1,
+  pixelText,
   children,
   ...props
 }: PixelBackgroundProps) {
@@ -201,6 +268,7 @@ export function PixelBackground({
     let rippleAge = 99;
     let logoImg: HTMLImageElement | null = null;
     let logoGrid = new Map<string, Rgb>();
+    let textGrid = new Map<string, number>();
     let disposed = false;
 
     const rebuildLogo = () => {
@@ -209,6 +277,14 @@ export function PixelBackground({
         return;
       }
       logoGrid = sampleLogoToGrid(logoImg, cols, rows, logoCropHeightRatio);
+    };
+
+    const rebuildText = () => {
+      if (!pixelText) {
+        textGrid = new Map();
+        return;
+      }
+      textGrid = sampleTextToGrid(pixelText, cols, rows);
     };
 
     const resize = () => {
@@ -224,6 +300,7 @@ export function PixelBackground({
       cols = Math.ceil(width / step) + 1;
       rows = Math.ceil(height / step) + 1;
       rebuildLogo();
+      rebuildText();
       draw(elapsed);
     };
 
@@ -237,6 +314,21 @@ export function PixelBackground({
 
       const waveScale = 0.0042;
       const timeShift = t * 0.45 * speed;
+
+      const hasText = textGrid.size > 0;
+      const centerX = width * 0.5;
+      const centerY = height * 0.5;
+      const maxRadius = Math.hypot(centerX, centerY);
+
+      // Wave sweep charges letter tiles sequentially left-to-right while
+      // draining brightness from surrounding background pixels.
+      const writeHead = reducedMotion ? 1.25 : Math.max(0, Math.min(1.25, (t - 0.25) / 2.2));
+      const drainNorm = reducedMotion ? 1 : Math.max(0, Math.min(1, (t - 0.2) / 1.8));
+      const drainSmooth = hasText ? drainNorm * drainNorm * (3 - 2 * drainNorm) : 0;
+
+      // Periodic diagonal energy pulse flows through the formed letters.
+      const cycle = ((t - 2.4) % 4.5 + 4.5) % 4.5;
+      const pulsePhase = !reducedMotion && hasText && t > 2.4 && cycle < 2.2 ? cycle / 2.2 : -1;
 
       for (let r = 0; r < rows; r++) {
         const y = r * step;
@@ -297,9 +389,54 @@ export function PixelBackground({
           }
 
           const finalLevel = Math.min(1, value + boost);
-          const color = samplePalette(palette, Math.min(1, value * 0.85 + cellSeed * 0.15));
-          const alpha = isDark ? 0.08 + finalLevel * 0.72 : 0.06 + finalLevel * 0.42;
-          const blended = mixRgb(bg, color, alpha);
+          const textOrder = hasText ? textGrid.get(`${c},${r}`) : undefined;
+          const baseColor = samplePalette(palette, Math.min(1, value * 0.85 + cellSeed * 0.15));
+
+          let alpha: number;
+          let color = baseColor;
+
+          if (hasText) {
+            const distFromCenter = Math.hypot(cx - centerX, cy - centerY);
+            const normDist = distFromCenter / Math.max(1, maxRadius);
+            const baseWaveAlpha = isDark ? 0.08 + finalLevel * 0.72 : 0.06 + finalLevel * 0.42;
+
+            if (textOrder !== undefined) {
+              const localRaw = (writeHead - textOrder) / 0.13;
+              const reveal = Math.max(0, Math.min(1, localRaw));
+              const revealSmooth = reveal * reveal * (3 - 2 * reveal);
+
+              const lockSpark =
+                writeHead < 1.2
+                  ? Math.exp(-Math.pow((writeHead - textOrder) / 0.055, 2))
+                  : 0;
+
+              const textXNorm = cx / Math.max(1, width);
+              const energyPulse =
+                pulsePhase >= 0
+                  ? Math.exp(-Math.pow((textXNorm - (pulsePhase * 1.4 - 0.2)) / 0.14, 2))
+                  : 0;
+
+              const crest = 0.84 + 0.16 * (Math.sin(proj * 1.5 - timeShift * 1.4) * 0.5 + 0.5);
+              const energyHighlight: Rgb = isDark ? [186, 230, 253] : [30, 64, 175];
+              const sparkColor: Rgb = isDark ? [240, 249, 255] : [37, 99, 235];
+
+              color = mixRgb(baseColor, energyHighlight, revealSmooth * 0.62);
+              color = mixRgb(color, sparkColor, Math.min(1, lockSpark * 0.8 + energyPulse * 0.65 + boost * 0.4));
+
+              const drainedBgAlpha = baseWaveAlpha * (1 - drainSmooth * 0.72);
+              const lockedAlpha = isDark ? Math.min(1, crest + energyPulse * 0.2 + boost * 0.25) : 0.9;
+              alpha = drainedBgAlpha * (1 - revealSmooth) + lockedAlpha * revealSmooth;
+              alpha = Math.max(alpha, lockSpark);
+            } else {
+              const proximityDrain = 0.55 + (1 - normDist) * 0.35;
+              const dimFactor = 1 - drainSmooth * Math.min(0.84, proximityDrain);
+              alpha = Math.min(1, baseWaveAlpha * dimFactor);
+            }
+          } else {
+            alpha = isDark ? 0.08 + finalLevel * 0.72 : 0.06 + finalLevel * 0.42;
+          }
+
+          const blended = mixRgb(bg, color, Math.min(1, alpha));
 
           ctx.fillStyle = `rgb(${blended[0]}, ${blended[1]}, ${blended[2]})`;
           ctx.fillRect(x, y, size, size);
@@ -428,6 +565,7 @@ export function PixelBackground({
     lightBackground,
     logoCropHeightRatio,
     logoSrc,
+    pixelText,
     radius,
     shimmer,
     size,

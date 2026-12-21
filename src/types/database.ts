@@ -2,10 +2,39 @@ import type { Role } from '@/config/rbac';
 
 export type UserStatus = 'PENDING' | 'ACTIVE' | 'REJECTED';
 
+export type PlatformLoginState = 'GRANTED_NEVER_LOGGED_IN' | 'ACTIVE';
+export type GrantSource = 'MANUAL' | 'PRE_GRANT' | 'APPROVAL' | 'MIGRATION';
+export type GrantStatus = 'PENDING' | 'CLAIMED' | 'REVOKED';
+
 export type UserAppRole = {
   app_slug: string;
   role: string;
   app_name?: string;
+  granted_at?: string | null;
+  first_login_at?: string | null;
+  last_login_at?: string | null;
+  login_count?: number;
+  grant_source?: GrantSource;
+  login_state?: PlatformLoginState;
+};
+
+export type AccessGrant = {
+  id: string;
+  email: string;
+  app_id: string;
+  app_slug: string;
+  app_name: string;
+  role: string;
+  nama_lengkap: string | null;
+  nim: string | null;
+  praktikum_id: string | null;
+  note: string | null;
+  status: GrantStatus;
+  granted_by: string | null;
+  granted_at: string;
+  claimed_by: string | null;
+  claimed_at: string | null;
+  expires_at: string | null;
 };
 
 export type Pengguna = {

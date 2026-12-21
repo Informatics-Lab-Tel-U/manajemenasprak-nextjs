@@ -417,7 +417,7 @@ export async function updateSession(request: NextRequest) {
     });
   }
 
-  if (!hasAccess(role, pathname)) {
+  if (pathname !== '/welcome' && !hasAccess(role, pathname)) {
     const fallback = ROLE_DEFAULT_REDIRECT[role];
     return redirectWithCookies(request, supabaseResponse, fallback);
   }

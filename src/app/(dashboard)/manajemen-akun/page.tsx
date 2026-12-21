@@ -1,6 +1,6 @@
 import { requireRole } from '@/lib/auth';
 import { ManajemenAkunClientPage } from '@/components/manajemen-akun/ManajemenAkunClientPage';
-import type { UserWithEmail } from '@/types/database';
+import type { AccessGrant, UserWithEmail } from '@/types/database';
 import { honoFetch } from '@/lib/honoClient';
 
 export const dynamic = 'force-dynamic';
@@ -11,11 +11,13 @@ export default async function ManajemenAkunPage() {
   let users: UserWithEmail[] = [];
   let requests: UserWithEmail[] = [];
   let archivedUsers: UserWithEmail[] = [];
+  let accessGrants: AccessGrant[] = [];
 
   try {
-    const [usersRes, archivedRes] = await Promise.all([
+    const [usersRes, archivedRes, grantsRes] = await Promise.all([
       honoFetch<UserWithEmail[]>('/api/admin/users'),
       honoFetch<UserWithEmail[]>('/api/admin/users/archived'),
+      honoFetch<AccessGrant[]>('/api/admin/access-grants'),
     ]);
 
     if (usersRes.ok && usersRes.data) {
@@ -26,9 +28,20 @@ export default async function ManajemenAkunPage() {
     if (archivedRes.ok && archivedRes.data) {
       archivedUsers = archivedRes.data;
     }
+
+    if (grantsRes.ok && grantsRes.data) {
+      accessGrants = grantsRes.data;
+    }
   } catch (error) {
     console.error('Failed to fetch admin users:', error);
   }
 
-  return <ManajemenAkunClientPage users={users} requests={requests} archivedUsers={archivedUsers} />;
+  return (
+    <ManajemenAkunClientPage
+      users={users}
+      requests={requests}
+      archivedUsers={archivedUsers}
+      accessGrants={accessGrants}
+    />
+  );
 }

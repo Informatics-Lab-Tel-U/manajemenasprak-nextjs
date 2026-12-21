@@ -47,6 +47,37 @@ export async function GET(request: Request) {
       );
     }
 
+    const sessionToken = data.session?.access_token;
+    const backendUrl =
+      process.env.HONO_BACKEND_URL || 'https://manajemenasprak-backend.iflabdev.workers.dev';
+    let isFirstPlatformLogin = false;
+
+    // Claim any email-based pre-grants before deciding whether to route the
+    // user to pending-approval.
+    if (sessionToken) {
+      try {
+        const claimRes = await fetch(`${backendUrl}/api/auth/claim-grants`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${sessionToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ app: 'manajemenasprak' }),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (claimRes.ok) {
+          const claimJson = await claimRes.json();
+          isFirstPlatformLogin = Boolean(claimJson?.data?.isFirstLogin);
+        } else {
+          console.warn(
+            `[OAuth Callback] claim-grants returned ${claimRes.status} from ${backendUrl}`
+          );
+        }
+      } catch (err) {
+        console.error('[OAuth Callback] Failed to claim pre-grants:', err);
+      }
+    }
+
     let userStatus = 'ACTIVE';
 
     // Ensure user profile exists in 'pengguna' table
@@ -136,7 +167,20 @@ export async function GET(request: Request) {
 
     const safeRedirectPath = getSafeRedirectPath(next, safeBaseOrigin);
 
-    return NextResponse.redirect(`${safeBaseOrigin}${safeRedirectPath}`);
+    const targetPath =
+      userStatus === 'ACTIVE' && isFirstPlatformLogin
+        ? `/welcome?next=${encodeURIComponent(safeRedirectPath)}`
+        : safeRedirectPath;
+
+    const response = NextResponse.redirect(`${safeBaseOrigin}${targetPath}`);
+    if (isFirstPlatformLogin) {
+      response.cookies.set('iflab_first_login', 'manajemenasprak', {
+        path: '/',
+        maxAge: 300,
+        sameSite: 'lax',
+      });
+    }
+    return response;
   } catch (err) {
     console.error('[OAuth Callback] Unexpected error:', err);
     return NextResponse.redirect(`${origin}/login?error=auth-code-error`);
