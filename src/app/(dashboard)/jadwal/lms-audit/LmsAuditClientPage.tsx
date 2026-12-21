@@ -76,6 +76,10 @@ function formatShortTime(jam?: string | null): string {
   return parts.length >= 2 ? `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}` : jam;
 }
 
+function normalizeKelasName(kelas: string): string {
+  return kelas.trim().replace(/\s*\(\d+\)\s*$/, '').trim();
+}
+
 type ClassScheduleAuditRow = LmsAuditTableRow;
 
 const RULE_DEFAULTS: Record<
@@ -410,7 +414,7 @@ export default function LmsAuditClientPage() {
 
     const findingsByKelas = new Map<string, LmsAuditFindingDto[]>();
     for (const f of latestFindings) {
-      const k = (f.kelas || '').toUpperCase();
+      const k = normalizeKelasName(f.kelas || '').toUpperCase();
       if (!findingsByKelas.has(k)) findingsByKelas.set(k, []);
       findingsByKelas.get(k)!.push(f);
     }
@@ -423,39 +427,47 @@ export default function LmsAuditClientPage() {
       ? `${formatDateShort(addDays(modulMonday, -3))} 18:00 - ${formatDateShort(modulMonday)} 06:00`
       : 'Jumat 18:00 - Senin 06:00';
 
-    return jadwalList
-      .filter((j) => j.id_mk === selectedMkId)
-      .map((j) => {
-        const pg = pgByJadwal.get(String(j.id));
-        const hari = String(pg?.hari || j.hari || '').toUpperCase();
-        const jam = formatShortTime(pg?.jam || j.jam);
-        const tanggal = pg?.tanggal
-          ? String(pg.tanggal).slice(0, 10)
-          : modulMonday
-            ? addDays(modulMonday, DAY_OFFSET[hari] ?? 0)
-            : null;
-        const jurnalWindow = `${addMinutesToTime(jam, jurnalStartOffset)} - ${addMinutesToTime(jam, jurnalStartOffset + jurnalDuration)}`;
-        const classFindings = findingsByKelas.get(j.kelas.toUpperCase()) ?? [];
-        const status: ClassScheduleAuditRow['status'] = !hasRun
-          ? 'PENDING'
-          : classFindings.some((f) => f.severity === 'ERROR' || f.severity === 'WARNING')
-            ? 'HAS_ISSUES'
-            : 'OK';
+    const byBaseKelas = new Map<string, ClassScheduleAuditRow>();
+    for (const j of jadwalList.filter((item) => item.id_mk === selectedMkId)) {
+      const baseKelas = normalizeKelasName(j.kelas);
+      const key = baseKelas.toUpperCase();
+      const pg = pgByJadwal.get(String(j.id));
+      const existing = byBaseKelas.get(key);
+      // Merge split room rows (e.g. IF-49-09 (1) and IF-49-09 (2)); prefer jadwal_pengganti if present.
+      if (existing && (existing.isPengganti || !pg)) {
+        continue;
+      }
 
-        return {
-          jadwalId: String(j.id),
-          kelas: j.kelas,
-          hari,
-          jam,
-          tanggal,
-          isPengganti: Boolean(pg),
-          tpWindow,
-          jurnalWindow,
-          status,
-          findings: classFindings,
-        };
-      })
-      .sort((a, b) => a.kelas.localeCompare(b.kelas));
+      const hari = String(pg?.hari || j.hari || '').toUpperCase();
+      const jam = formatShortTime(pg?.jam || j.jam);
+      const tanggal = pg?.tanggal
+        ? String(pg.tanggal).slice(0, 10)
+        : modulMonday
+          ? addDays(modulMonday, DAY_OFFSET[hari] ?? 0)
+          : null;
+      const jurnalWindow = `${addMinutesToTime(jam, jurnalStartOffset)} - ${addMinutesToTime(jam, jurnalStartOffset + jurnalDuration)}`;
+      const classFindings = findingsByKelas.get(key) ?? [];
+      const status: ClassScheduleAuditRow['status'] = !hasRun
+        ? 'PENDING'
+        : classFindings.some((f) => f.severity === 'ERROR' || f.severity === 'WARNING')
+          ? 'HAS_ISSUES'
+          : 'OK';
+
+      byBaseKelas.set(key, {
+        jadwalId: String(j.id),
+        kelas: baseKelas,
+        hari,
+        jam,
+        tanggal,
+        isPengganti: Boolean(pg),
+        tpWindow,
+        jurnalWindow,
+        status,
+        findings: classFindings,
+      });
+    }
+
+    return [...byBaseKelas.values()].sort((a, b) => a.kelas.localeCompare(b.kelas));
   }, [jadwalList, penggantiList, selectedMkId, selectedModul, modulMonday, latestFindings, runs.length, rules]);
 
   const filteredRows = useMemo(() => {
