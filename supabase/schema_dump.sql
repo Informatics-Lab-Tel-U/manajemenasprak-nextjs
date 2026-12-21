@@ -24,6 +24,13 @@ CREATE EXTENSION IF NOT EXISTS "pg_stat_statements" WITH SCHEMA "extensions";
 
 
 
+CREATE EXTENSION IF NOT EXISTS "pg_trgm" WITH SCHEMA "public";
+
+
+
+
+
+
 CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA "extensions";
 
 
@@ -149,6 +156,7 @@ ALTER TYPE "public"."user_status" OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."copy_tahun_ajaran"("p_source_term" "text", "p_target_term" "text", "p_copy_praktikum" boolean, "p_copy_mata_kuliah" boolean, "p_copy_asprak_assignments" boolean) RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
     AS $$
 DECLARE
     v_existing_target INT;
@@ -363,6 +371,7 @@ ALTER FUNCTION "public"."get_filtered_pelanggaran_ids"("p_tahun_ajaran" "text", 
 
 CREATE OR REPLACE FUNCTION "public"."get_praktikan_options"() RETURNS TABLE("kelas" "text"[], "mata_kuliah" "text"[])
     LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
     AS $$
 BEGIN
   RETURN QUERY
@@ -464,16 +473,17 @@ ALTER FUNCTION "public"."is_koor_for_praktikum"("praktikum_id" "uuid") OWNER TO 
 
 CREATE OR REPLACE FUNCTION "public"."prevent_role_escalation"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
     AS $$
 BEGIN
-  -- Jika kolom 'role' diubah, pastikan yang mengubah adalah service_role (backend) atau Admin asli
-  IF NEW.role IS DISTINCT FROM OLD.role AND auth.role() != 'service_role' THEN
-    -- Periksa apakah user yang melakukan request adalah ADMIN
-    IF NOT EXISTS (
-      SELECT 1 FROM public.pengguna 
-      WHERE id = auth.uid() AND role = 'ADMIN'
-    ) THEN
-      RAISE EXCEPTION 'Hanya Administrator yang dapat mengubah role pengguna.';
+  IF auth.role() != 'service_role' AND NOT public.is_admin() THEN
+    IF NEW.role IS DISTINCT FROM OLD.role
+       OR NEW.status IS DISTINCT FROM OLD.status
+       OR NEW.approved_at IS DISTINCT FROM OLD.approved_at
+       OR NEW.approved_by IS DISTINCT FROM OLD.approved_by
+       OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason
+       OR NEW.deleted_at IS DISTINCT FROM OLD.deleted_at THEN
+      RAISE EXCEPTION 'Hanya Administrator yang dapat mengubah role atau status akun pengguna.';
     END IF;
   END IF;
   RETURN NEW;
@@ -769,6 +779,279 @@ CREATE TABLE IF NOT EXISTS "public"."blog_tags" (
 
 
 ALTER TABLE "public"."blog_tags" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."iwan_admin_activation_events" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "token_id" "uuid",
+    "event" character varying(20) NOT NULL,
+    "installation_id" character varying(64),
+    "mac_address" character varying(17),
+    "detail" character varying(200),
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."iwan_admin_activation_events" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."iwan_admin_reviews" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "hostname" character varying(255) NOT NULL,
+    "course_policy" character varying(64) DEFAULT 'DEFAULT'::character varying NOT NULL,
+    "previous_decision" character varying(16),
+    "approved_decision" character varying(16) NOT NULL,
+    "reviewer_label" character varying(100) NOT NULL,
+    "note" "text",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "iwan_admin_reviews_approved_decision_check" CHECK ((("approved_decision")::"text" = ANY ((ARRAY['allow'::character varying, 'block'::character varying])::"text"[])))
+);
+
+
+ALTER TABLE "public"."iwan_admin_reviews" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."iwan_admin_tokens" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "pair_code" character varying(6) NOT NULL,
+    "auth_token" character varying(64),
+    "label" character varying(100) NOT NULL,
+    "scope_all" boolean DEFAULT false NOT NULL,
+    "allowed_room_ids" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
+    "user_id" "uuid",
+    "is_paired" boolean DEFAULT false NOT NULL,
+    "paired_at" timestamp with time zone,
+    "last_used_at" timestamp with time zone,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "installation_id" character varying(64),
+    "bound_mac" character varying(17),
+    "code_expires_at" timestamp with time zone,
+    "code_consumed_at" timestamp with time zone,
+    "revoked_at" timestamp with time zone,
+    "revoked_reason" character varying(200),
+    "status" character varying(20) DEFAULT 'pending'::character varying NOT NULL,
+    "activation_count" integer DEFAULT 0 NOT NULL
+);
+
+
+ALTER TABLE "public"."iwan_admin_tokens" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."iwan_devices" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "room_id" "uuid" NOT NULL,
+    "label" character varying(50) NOT NULL,
+    "seat_number" integer NOT NULL,
+    "mac_address" character varying(17) NOT NULL,
+    "local_ip" character varying(45) NOT NULL,
+    "port" integer DEFAULT 21118 NOT NULL,
+    "hostname_raw" character varying(100),
+    "device_token" character varying(64) NOT NULL,
+    "stream_password" "text" NOT NULL,
+    "status" character varying(20) DEFAULT 'offline'::character varying NOT NULL,
+    "active_viewer" character varying(100),
+    "last_seen" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."iwan_devices" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."iwan_domain_knowledge" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "hostname" character varying(255) NOT NULL,
+    "course_policy" character varying(64) DEFAULT 'DEFAULT'::character varying NOT NULL,
+    "decision" character varying(16) NOT NULL,
+    "source" character varying(32) NOT NULL,
+    "category" character varying(64) DEFAULT 'unknown'::character varying NOT NULL,
+    "risk_level" character varying(16) DEFAULT 'medium'::character varying NOT NULL,
+    "confidence" double precision,
+    "reason_id" "text",
+    "model" character varying(64),
+    "verified_by" character varying(100),
+    "verified_at" timestamp with time zone,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "iwan_domain_knowledge_decision_check" CHECK ((("decision")::"text" = ANY ((ARRAY['allow'::character varying, 'review'::character varying, 'block'::character varying])::"text"[]))),
+    CONSTRAINT "iwan_domain_knowledge_risk_level_check" CHECK ((("risk_level")::"text" = ANY ((ARRAY['low'::character varying, 'medium'::character varying, 'high'::character varying])::"text"[]))),
+    CONSTRAINT "iwan_domain_knowledge_source_check" CHECK ((("source")::"text" = ANY ((ARRAY['admin_policy'::character varying, 'verified_kb'::character varying, 'ai_enrichment'::character varying])::"text"[])))
+);
+
+
+ALTER TABLE "public"."iwan_domain_knowledge" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."iwan_enrichment_jobs" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "hostname" character varying(255) NOT NULL,
+    "course_policy" character varying(64) DEFAULT 'DEFAULT'::character varying NOT NULL,
+    "activity" character varying(64) DEFAULT 'proxy_request'::character varying NOT NULL,
+    "window_title" "text",
+    "client_label" character varying(100),
+    "status" character varying(16) DEFAULT 'pending'::character varying NOT NULL,
+    "attempts" integer DEFAULT 0 NOT NULL,
+    "last_error" "text",
+    "leased_at" timestamp with time zone,
+    "completed_at" timestamp with time zone,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "iwan_enrichment_jobs_status_check" CHECK ((("status")::"text" = ANY ((ARRAY['pending'::character varying, 'processing'::character varying, 'done'::character varying, 'failed'::character varying])::"text"[])))
+);
+
+
+ALTER TABLE "public"."iwan_enrichment_jobs" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."iwan_evidence_labels" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "evidence_id" "uuid" NOT NULL,
+    "label" character varying(32) NOT NULL,
+    "reason_code" character varying(48) NOT NULL,
+    "note" "text",
+    "labeled_by" "uuid",
+    "labeled_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "iwan_evidence_labels_label_check" CHECK ((("label")::"text" = ANY ((ARRAY['confirmed_violation'::character varying, 'detector_false_positive'::character varying, 'allowed_context'::character varying, 'needs_review'::character varying])::"text"[]))),
+    CONSTRAINT "iwan_evidence_labels_note_check" CHECK ((("note" IS NULL) OR ("length"("note") <= 1000))),
+    CONSTRAINT "iwan_evidence_labels_reason_code_check" CHECK ((("reason_code")::"text" = ANY ((ARRAY['policy_match'::character varying, 'background_dns'::character varying, 'browser_prefetch'::character varying, 'title_only_match'::character varying, 'course_authorized'::character varying, 'staff_workflow'::character varying, 'other'::character varying])::"text"[])))
+);
+
+
+ALTER TABLE "public"."iwan_evidence_labels" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."iwan_evidence_logs" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "device_id" "uuid" NOT NULL,
+    "room_id" "uuid" NOT NULL,
+    "device_label" character varying(50) NOT NULL,
+    "seat_number" integer NOT NULL,
+    "room_name" character varying(100) NOT NULL,
+    "window_title" "text" NOT NULL,
+    "screenshot_url" "text" NOT NULL,
+    "screenshot_storage_path" "text" NOT NULL,
+    "detected_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "trigger_type" character varying(32) DEFAULT 'legacy'::character varying NOT NULL,
+    "matched_pattern" "text",
+    "normalized_host" "text",
+    "ml_score" double precision,
+    "triage_tier" character varying(12) DEFAULT 'medium'::character varying NOT NULL,
+    "model_version" "text" DEFAULT 'disabled'::"text" NOT NULL,
+    "feature_snapshot" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "is_audit_sample" boolean DEFAULT false NOT NULL,
+    "soft_archived_at" timestamp with time zone,
+    "is_marked" boolean DEFAULT false NOT NULL,
+    "occupant_name" "text",
+    "occupant_kelas" "text",
+    "occupant_matkul" "text",
+    "reported_domain" "text",
+    "omnibox_text" "text",
+    "review_status" "text" DEFAULT 'pending'::"text" NOT NULL,
+    "ai_verdict" "text",
+    "ai_cause" "text",
+    "ai_confidence" real,
+    "ai_reason" "text",
+    "ai_suggested_action" "jsonb",
+    "reviewed_by" "uuid",
+    "reviewed_at" timestamp with time zone,
+    "leased_at" timestamp with time zone,
+    CONSTRAINT "chk_iwan_evidence_ml_score" CHECK ((("ml_score" IS NULL) OR (("ml_score" >= (0)::double precision) AND ("ml_score" <= (1)::double precision)))),
+    CONSTRAINT "chk_iwan_evidence_triage_tier" CHECK ((("triage_tier")::"text" = ANY ((ARRAY['high'::character varying, 'medium'::character varying, 'low'::character varying])::"text"[]))),
+    CONSTRAINT "chk_iwan_evidence_trigger_type" CHECK ((("trigger_type")::"text" = ANY ((ARRAY['window_title'::character varying, 'enter_omnibox'::character varying, 'dns_etw'::character varying, 'legacy'::character varying])::"text"[])))
+);
+
+
+ALTER TABLE "public"."iwan_evidence_logs" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."iwan_pair_codes" (
+    "code" character varying(6) NOT NULL,
+    "room_id" "uuid" NOT NULL,
+    "is_active" boolean DEFAULT true NOT NULL,
+    "expires_at" timestamp with time zone NOT NULL,
+    "created_by" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."iwan_pair_codes" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."iwan_pattern_rules" (
+    "pattern" "text" NOT NULL,
+    "match_mode" "text" DEFAULT 'any'::"text" NOT NULL,
+    "hit_count" integer DEFAULT 0 NOT NULL,
+    "confirmed_count" integer DEFAULT 0 NOT NULL,
+    "false_positive_count" integer DEFAULT 0 NOT NULL,
+    "last_hit_at" timestamp with time zone,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."iwan_pattern_rules" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."iwan_policy_exceptions" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "exception_type" "text" NOT NULL,
+    "value" "text" NOT NULL,
+    "source" "text" DEFAULT 'ai_learned'::"text" NOT NULL,
+    "reason" "text",
+    "confidence" real,
+    "is_active" boolean DEFAULT true NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."iwan_policy_exceptions" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."iwan_room_seating_active" (
+    "room_id" "uuid" NOT NULL,
+    "room_name" character varying(100) NOT NULL,
+    "matkul" "text",
+    "kelas" "text",
+    "source_mode" character varying(20) DEFAULT 'praktikan'::character varying NOT NULL,
+    "seats" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "expires_at" timestamp with time zone NOT NULL
+);
+
+
+ALTER TABLE "public"."iwan_room_seating_active" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."iwan_rooms" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "name" character varying(100) NOT NULL,
+    "capacity" integer DEFAULT 40 NOT NULL,
+    "description" "text",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."iwan_rooms" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."iwan_settings_unlock_codes" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "code" character varying(6) NOT NULL,
+    "label" character varying(100),
+    "created_by" "uuid",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "expires_at" timestamp with time zone NOT NULL,
+    "consumed_at" timestamp with time zone,
+    "consumed_installation_id" character varying(128),
+    "consumed_mac" character varying(17),
+    "failed_attempts" integer DEFAULT 0 NOT NULL,
+    "locked_at" timestamp with time zone,
+    CONSTRAINT "chk_iwan_settings_unlock_failed_attempts" CHECK (("failed_attempts" >= 0))
+);
+
+
+ALTER TABLE "public"."iwan_settings_unlock_codes" OWNER TO "postgres";
 
 
 CREATE TABLE IF NOT EXISTS "public"."jadwal" (
@@ -1222,6 +1505,96 @@ ALTER TABLE ONLY "public"."blog_tags"
 
 
 
+ALTER TABLE ONLY "public"."iwan_admin_activation_events"
+    ADD CONSTRAINT "iwan_admin_activation_events_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."iwan_admin_reviews"
+    ADD CONSTRAINT "iwan_admin_reviews_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."iwan_admin_tokens"
+    ADD CONSTRAINT "iwan_admin_tokens_auth_token_key" UNIQUE ("auth_token");
+
+
+
+ALTER TABLE ONLY "public"."iwan_admin_tokens"
+    ADD CONSTRAINT "iwan_admin_tokens_pair_code_key" UNIQUE ("pair_code");
+
+
+
+ALTER TABLE ONLY "public"."iwan_admin_tokens"
+    ADD CONSTRAINT "iwan_admin_tokens_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."iwan_devices"
+    ADD CONSTRAINT "iwan_devices_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."iwan_domain_knowledge"
+    ADD CONSTRAINT "iwan_domain_knowledge_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."iwan_enrichment_jobs"
+    ADD CONSTRAINT "iwan_enrichment_jobs_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."iwan_evidence_labels"
+    ADD CONSTRAINT "iwan_evidence_labels_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."iwan_evidence_logs"
+    ADD CONSTRAINT "iwan_evidence_logs_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."iwan_pair_codes"
+    ADD CONSTRAINT "iwan_pair_codes_pkey" PRIMARY KEY ("code");
+
+
+
+ALTER TABLE ONLY "public"."iwan_pattern_rules"
+    ADD CONSTRAINT "iwan_pattern_rules_pkey" PRIMARY KEY ("pattern");
+
+
+
+ALTER TABLE ONLY "public"."iwan_policy_exceptions"
+    ADD CONSTRAINT "iwan_policy_exceptions_exception_type_value_key" UNIQUE ("exception_type", "value");
+
+
+
+ALTER TABLE ONLY "public"."iwan_policy_exceptions"
+    ADD CONSTRAINT "iwan_policy_exceptions_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."iwan_room_seating_active"
+    ADD CONSTRAINT "iwan_room_seating_active_pkey" PRIMARY KEY ("room_id");
+
+
+
+ALTER TABLE ONLY "public"."iwan_rooms"
+    ADD CONSTRAINT "iwan_rooms_name_key" UNIQUE ("name");
+
+
+
+ALTER TABLE ONLY "public"."iwan_rooms"
+    ADD CONSTRAINT "iwan_rooms_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."iwan_settings_unlock_codes"
+    ADD CONSTRAINT "iwan_settings_unlock_codes_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."jadwal_jaga"
     ADD CONSTRAINT "jadwal_jaga_pkey" PRIMARY KEY ("id");
 
@@ -1337,6 +1710,11 @@ ALTER TABLE ONLY "public"."system_config"
 
 
 
+ALTER TABLE ONLY "public"."iwan_devices"
+    ADD CONSTRAINT "unique_device_mac" UNIQUE ("mac_address");
+
+
+
 ALTER TABLE ONLY "public"."asprak_koordinator"
     ADD CONSTRAINT "unique_koor_praktikum" UNIQUE ("id_pengguna", "id_praktikum");
 
@@ -1352,8 +1730,23 @@ ALTER TABLE ONLY "public"."presensi_jaga"
 
 
 
+ALTER TABLE ONLY "public"."iwan_devices"
+    ADD CONSTRAINT "unique_room_seat" UNIQUE ("room_id", "seat_number");
+
+
+
 ALTER TABLE ONLY "public"."konfigurasi_modul"
     ADD CONSTRAINT "unique_tahun_modul" UNIQUE ("tahun_ajaran", "modul");
+
+
+
+ALTER TABLE ONLY "public"."iwan_domain_knowledge"
+    ADD CONSTRAINT "uq_iwan_domain_knowledge_host_policy" UNIQUE ("hostname", "course_policy");
+
+
+
+ALTER TABLE ONLY "public"."iwan_evidence_labels"
+    ADD CONSTRAINT "uq_iwan_evidence_labels_evidence_id" UNIQUE ("evidence_id");
 
 
 
@@ -1413,6 +1806,130 @@ CREATE INDEX "idx_heartbeat_log_created" ON "public"."monitoring_heartbeat_log" 
 
 
 CREATE INDEX "idx_heartbeat_log_lab_created" ON "public"."monitoring_heartbeat_log" USING "btree" ("lab_id", "created_at" DESC);
+
+
+
+CREATE INDEX "idx_iwan_admin_auth_token" ON "public"."iwan_admin_tokens" USING "btree" ("auth_token");
+
+
+
+CREATE INDEX "idx_iwan_admin_events_installation" ON "public"."iwan_admin_activation_events" USING "btree" ("installation_id", "created_at" DESC);
+
+
+
+CREATE INDEX "idx_iwan_admin_events_token" ON "public"."iwan_admin_activation_events" USING "btree" ("token_id", "created_at" DESC);
+
+
+
+CREATE INDEX "idx_iwan_admin_installation" ON "public"."iwan_admin_tokens" USING "btree" ("installation_id");
+
+
+
+CREATE INDEX "idx_iwan_admin_pair_code" ON "public"."iwan_admin_tokens" USING "btree" ("pair_code");
+
+
+
+CREATE INDEX "idx_iwan_admin_reviews_time" ON "public"."iwan_admin_reviews" USING "btree" ("created_at" DESC);
+
+
+
+CREATE INDEX "idx_iwan_admin_status" ON "public"."iwan_admin_tokens" USING "btree" ("status");
+
+
+
+CREATE INDEX "idx_iwan_devices_mac" ON "public"."iwan_devices" USING "btree" ("mac_address");
+
+
+
+CREATE INDEX "idx_iwan_devices_room" ON "public"."iwan_devices" USING "btree" ("room_id");
+
+
+
+CREATE INDEX "idx_iwan_devices_status" ON "public"."iwan_devices" USING "btree" ("status");
+
+
+
+CREATE INDEX "idx_iwan_devices_token" ON "public"."iwan_devices" USING "btree" ("device_token");
+
+
+
+CREATE INDEX "idx_iwan_domain_knowledge_decision" ON "public"."iwan_domain_knowledge" USING "btree" ("course_policy", "decision", "updated_at" DESC);
+
+
+
+CREATE UNIQUE INDEX "idx_iwan_enrichment_jobs_active_dedup" ON "public"."iwan_enrichment_jobs" USING "btree" ("hostname", "course_policy") WHERE (("status")::"text" = ANY ((ARRAY['pending'::character varying, 'processing'::character varying])::"text"[]));
+
+
+
+CREATE INDEX "idx_iwan_enrichment_jobs_poll" ON "public"."iwan_enrichment_jobs" USING "btree" ("status", "created_at") WHERE (("status")::"text" = ANY ((ARRAY['pending'::character varying, 'processing'::character varying])::"text"[]));
+
+
+
+CREATE INDEX "idx_iwan_evidence_detected_at" ON "public"."iwan_evidence_logs" USING "btree" ("detected_at" DESC);
+
+
+
+CREATE INDEX "idx_iwan_evidence_device_time" ON "public"."iwan_evidence_logs" USING "btree" ("device_id", "detected_at" DESC);
+
+
+
+CREATE INDEX "idx_iwan_evidence_labels_label_time" ON "public"."iwan_evidence_labels" USING "btree" ("label", "labeled_at" DESC);
+
+
+
+CREATE INDEX "idx_iwan_evidence_logs_device_label_trgm" ON "public"."iwan_evidence_logs" USING "gin" ("device_label" "public"."gin_trgm_ops");
+
+
+
+CREATE INDEX "idx_iwan_evidence_logs_is_marked_detected_at" ON "public"."iwan_evidence_logs" USING "btree" ("detected_at" DESC) WHERE ("is_marked" = true);
+
+
+
+CREATE INDEX "idx_iwan_evidence_logs_occupant_name_trgm" ON "public"."iwan_evidence_logs" USING "gin" ("occupant_name" "public"."gin_trgm_ops");
+
+
+
+CREATE INDEX "idx_iwan_evidence_logs_review_status" ON "public"."iwan_evidence_logs" USING "btree" ("review_status", "detected_at" DESC);
+
+
+
+CREATE INDEX "idx_iwan_evidence_logs_room_name_trgm" ON "public"."iwan_evidence_logs" USING "gin" ("room_name" "public"."gin_trgm_ops");
+
+
+
+CREATE INDEX "idx_iwan_evidence_logs_window_title_trgm" ON "public"."iwan_evidence_logs" USING "gin" ("window_title" "public"."gin_trgm_ops");
+
+
+
+CREATE INDEX "idx_iwan_evidence_room_time" ON "public"."iwan_evidence_logs" USING "btree" ("room_id", "detected_at" DESC);
+
+
+
+CREATE INDEX "idx_iwan_evidence_triage_detected" ON "public"."iwan_evidence_logs" USING "btree" ("triage_tier", "detected_at" DESC) WHERE ("soft_archived_at" IS NULL);
+
+
+
+CREATE INDEX "idx_iwan_pair_codes_active" ON "public"."iwan_pair_codes" USING "btree" ("code", "is_active");
+
+
+
+CREATE INDEX "idx_iwan_pair_codes_room_active" ON "public"."iwan_pair_codes" USING "btree" ("room_id", "created_at" DESC) WHERE ("is_active" = true);
+
+
+
+CREATE INDEX "idx_iwan_room_seating_expires" ON "public"."iwan_room_seating_active" USING "btree" ("expires_at");
+
+
+
+CREATE INDEX "idx_iwan_settings_unlock_active" ON "public"."iwan_settings_unlock_codes" USING "btree" ("code") WHERE ("consumed_at" IS NULL);
+
+
+
+CREATE INDEX "idx_iwan_settings_unlock_created_at" ON "public"."iwan_settings_unlock_codes" USING "btree" ("created_at" DESC);
+
+
+
+CREATE INDEX "idx_iwan_settings_unlock_unlocked" ON "public"."iwan_settings_unlock_codes" USING "btree" ("expires_at") WHERE (("consumed_at" IS NULL) AND ("locked_at" IS NULL));
 
 
 
@@ -1661,6 +2178,61 @@ ALTER TABLE ONLY "public"."blog_posts"
 
 
 
+ALTER TABLE ONLY "public"."iwan_admin_activation_events"
+    ADD CONSTRAINT "iwan_admin_activation_events_token_id_fkey" FOREIGN KEY ("token_id") REFERENCES "public"."iwan_admin_tokens"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."iwan_admin_tokens"
+    ADD CONSTRAINT "iwan_admin_tokens_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."iwan_devices"
+    ADD CONSTRAINT "iwan_devices_room_id_fkey" FOREIGN KEY ("room_id") REFERENCES "public"."iwan_rooms"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."iwan_evidence_labels"
+    ADD CONSTRAINT "iwan_evidence_labels_evidence_id_fkey" FOREIGN KEY ("evidence_id") REFERENCES "public"."iwan_evidence_logs"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."iwan_evidence_labels"
+    ADD CONSTRAINT "iwan_evidence_labels_labeled_by_fkey" FOREIGN KEY ("labeled_by") REFERENCES "public"."pengguna"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."iwan_evidence_logs"
+    ADD CONSTRAINT "iwan_evidence_logs_device_id_fkey" FOREIGN KEY ("device_id") REFERENCES "public"."iwan_devices"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."iwan_evidence_logs"
+    ADD CONSTRAINT "iwan_evidence_logs_room_id_fkey" FOREIGN KEY ("room_id") REFERENCES "public"."iwan_rooms"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."iwan_pair_codes"
+    ADD CONSTRAINT "iwan_pair_codes_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."iwan_pair_codes"
+    ADD CONSTRAINT "iwan_pair_codes_room_id_fkey" FOREIGN KEY ("room_id") REFERENCES "public"."iwan_rooms"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."iwan_room_seating_active"
+    ADD CONSTRAINT "iwan_room_seating_active_room_id_fkey" FOREIGN KEY ("room_id") REFERENCES "public"."iwan_rooms"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."iwan_settings_unlock_codes"
+    ADD CONSTRAINT "iwan_settings_unlock_codes_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
+
+
+
 ALTER TABLE ONLY "public"."jadwal"
     ADD CONSTRAINT "jadwal_id_mk_fkey" FOREIGN KEY ("id_mk") REFERENCES "public"."mata_kuliah"("id");
 
@@ -1897,10 +2469,6 @@ CREATE POLICY "Allow public read" ON "public"."web_config" FOR SELECT USING (tru
 
 
 
-CREATE POLICY "Allow public read access" ON "public"."praktikan" FOR SELECT TO "authenticated", "anon" USING (true);
-
-
-
 CREATE POLICY "Allow read access for heartbeat log" ON "public"."monitoring_heartbeat_log" FOR SELECT USING (true);
 
 
@@ -1914,10 +2482,6 @@ CREATE POLICY "Anon dapat melihat mata kuliah untuk generator" ON "public"."mata
 
 
 CREATE POLICY "Anon dapat melihat praktikum untuk generator" ON "public"."praktikum" FOR SELECT TO "anon" USING (true);
-
-
-
-CREATE POLICY "Anon dapat melihat presensi jaga untuk live view" ON "public"."presensi_jaga" FOR SELECT TO "anon" USING (true);
 
 
 
@@ -2006,10 +2570,6 @@ CREATE POLICY "Enable read access for published posts" ON "public"."blog_posts" 
 
 
 
-CREATE POLICY "Enable select for public" ON "public"."praktikan" FOR SELECT USING (true);
-
-
-
 CREATE POLICY "Enable write access for admins and aslab" ON "public"."blog_categories" TO "authenticated" USING ("public"."is_admin_or_aslab"()) WITH CHECK ("public"."is_admin_or_aslab"());
 
 
@@ -2074,6 +2634,18 @@ CREATE POLICY "User dapat melihat data sendiri" ON "public"."pengguna" FOR SELEC
 
 
 
+CREATE POLICY "admin_aslab_select_iwan_evidence_labels" ON "public"."iwan_evidence_labels" FOR SELECT TO "authenticated" USING ((EXISTS ( SELECT 1
+   FROM "public"."pengguna" "p"
+  WHERE (("p"."id" = "auth"."uid"()) AND ("p"."deleted_at" IS NULL) AND ("p"."role" = ANY (ARRAY['ADMIN'::"public"."roles", 'ASLAB'::"public"."roles"]))))));
+
+
+
+CREATE POLICY "admin_aslab_select_iwan_evidence_logs" ON "public"."iwan_evidence_logs" FOR SELECT TO "authenticated" USING (("public"."is_admin_or_aslab"() AND (EXISTS ( SELECT 1
+   FROM "public"."pengguna" "p"
+  WHERE (("p"."id" = "auth"."uid"()) AND ("p"."deleted_at" IS NULL) AND ("p"."status" = 'ACTIVE'::"public"."user_status"))))));
+
+
+
 ALTER TABLE "public"."apps" ENABLE ROW LEVEL SECURITY;
 
 
@@ -2103,6 +2675,52 @@ ALTER TABLE "public"."blog_posts" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."blog_tags" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."iwan_admin_activation_events" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."iwan_admin_reviews" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "iwan_admin_select_iwan_evidence_logs" ON "public"."iwan_evidence_logs" FOR SELECT TO "authenticated" USING ((((("auth"."jwt"() -> 'app_metadata'::"text") ->> 'app_role'::"text") = 'iwan_admin'::"text") AND ((COALESCE(((("auth"."jwt"() -> 'app_metadata'::"text") ->> 'scope_all'::"text"))::boolean, false) = true) OR (("room_id")::"text" = ANY (ARRAY( SELECT "jsonb_array_elements_text"(COALESCE((("auth"."jwt"() -> 'app_metadata'::"text") -> 'allowed_room_ids'::"text"), '[]'::"jsonb")) AS "jsonb_array_elements_text"))))));
+
+
+
+ALTER TABLE "public"."iwan_admin_tokens" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."iwan_devices" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."iwan_domain_knowledge" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."iwan_enrichment_jobs" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."iwan_evidence_labels" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."iwan_evidence_logs" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."iwan_pair_codes" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."iwan_pattern_rules" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."iwan_policy_exceptions" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."iwan_room_seating_active" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."iwan_rooms" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."iwan_settings_unlock_codes" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."jadwal" ENABLE ROW LEVEL SECURITY;
@@ -2165,6 +2783,62 @@ ALTER TABLE "public"."praktikum" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."presensi_jaga" ENABLE ROW LEVEL SECURITY;
 
 
+CREATE POLICY "service_role_all_iwan_pattern_rules" ON "public"."iwan_pattern_rules" TO "service_role" USING (true) WITH CHECK (true);
+
+
+
+CREATE POLICY "service_role_all_iwan_policy_exceptions" ON "public"."iwan_policy_exceptions" TO "service_role" USING (true) WITH CHECK (true);
+
+
+
+CREATE POLICY "service_role_iwan_admin_activation_events" ON "public"."iwan_admin_activation_events" TO "service_role" USING (true) WITH CHECK (true);
+
+
+
+CREATE POLICY "service_role_iwan_admin_reviews" ON "public"."iwan_admin_reviews" TO "service_role" USING (true) WITH CHECK (true);
+
+
+
+CREATE POLICY "service_role_iwan_admin_tokens" ON "public"."iwan_admin_tokens" TO "service_role" USING (true) WITH CHECK (true);
+
+
+
+CREATE POLICY "service_role_iwan_devices" ON "public"."iwan_devices" TO "service_role" USING (true) WITH CHECK (true);
+
+
+
+CREATE POLICY "service_role_iwan_domain_knowledge" ON "public"."iwan_domain_knowledge" TO "service_role" USING (true) WITH CHECK (true);
+
+
+
+CREATE POLICY "service_role_iwan_enrichment_jobs" ON "public"."iwan_enrichment_jobs" TO "service_role" USING (true) WITH CHECK (true);
+
+
+
+CREATE POLICY "service_role_iwan_evidence_labels" ON "public"."iwan_evidence_labels" TO "service_role" USING (true) WITH CHECK (true);
+
+
+
+CREATE POLICY "service_role_iwan_evidence_logs" ON "public"."iwan_evidence_logs" TO "service_role" USING (true) WITH CHECK (true);
+
+
+
+CREATE POLICY "service_role_iwan_pair_codes" ON "public"."iwan_pair_codes" TO "service_role" USING (true) WITH CHECK (true);
+
+
+
+CREATE POLICY "service_role_iwan_room_seating_active" ON "public"."iwan_room_seating_active" TO "service_role" USING (true) WITH CHECK (true);
+
+
+
+CREATE POLICY "service_role_iwan_rooms" ON "public"."iwan_rooms" TO "service_role" USING (true) WITH CHECK (true);
+
+
+
+CREATE POLICY "service_role_iwan_settings_unlock_codes" ON "public"."iwan_settings_unlock_codes" TO "service_role" USING (true) WITH CHECK (true);
+
+
+
 ALTER TABLE "public"."system_config" ENABLE ROW LEVEL SECURITY;
 
 
@@ -2187,6 +2861,14 @@ ALTER PUBLICATION "supabase_realtime" OWNER TO "postgres";
 
 
 
+ALTER PUBLICATION "supabase_realtime" ADD TABLE ONLY "public"."iwan_evidence_labels";
+
+
+
+ALTER PUBLICATION "supabase_realtime" ADD TABLE ONLY "public"."iwan_evidence_logs";
+
+
+
 ALTER PUBLICATION "supabase_realtime" ADD TABLE ONLY "public"."monitoring_heartbeat_log";
 
 
@@ -2206,9 +2888,17 @@ GRANT USAGE ON SCHEMA "public" TO "service_role";
 
 
 
+GRANT ALL ON FUNCTION "public"."gtrgm_in"("cstring") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gtrgm_in"("cstring") TO "anon";
+GRANT ALL ON FUNCTION "public"."gtrgm_in"("cstring") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gtrgm_in"("cstring") TO "service_role";
 
 
 
+GRANT ALL ON FUNCTION "public"."gtrgm_out"("public"."gtrgm") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gtrgm_out"("public"."gtrgm") TO "anon";
+GRANT ALL ON FUNCTION "public"."gtrgm_out"("public"."gtrgm") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gtrgm_out"("public"."gtrgm") TO "service_role";
 
 
 
@@ -2353,8 +3043,13 @@ GRANT USAGE ON SCHEMA "public" TO "service_role";
 
 
 
-GRANT ALL ON FUNCTION "public"."copy_tahun_ajaran"("p_source_term" "text", "p_target_term" "text", "p_copy_praktikum" boolean, "p_copy_mata_kuliah" boolean, "p_copy_asprak_assignments" boolean) TO "anon";
-GRANT ALL ON FUNCTION "public"."copy_tahun_ajaran"("p_source_term" "text", "p_target_term" "text", "p_copy_praktikum" boolean, "p_copy_mata_kuliah" boolean, "p_copy_asprak_assignments" boolean) TO "authenticated";
+
+
+
+
+
+
+REVOKE ALL ON FUNCTION "public"."copy_tahun_ajaran"("p_source_term" "text", "p_target_term" "text", "p_copy_praktikum" boolean, "p_copy_mata_kuliah" boolean, "p_copy_asprak_assignments" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."copy_tahun_ajaran"("p_source_term" "text", "p_target_term" "text", "p_copy_praktikum" boolean, "p_copy_mata_kuliah" boolean, "p_copy_asprak_assignments" boolean) TO "service_role";
 
 
@@ -2369,9 +3064,100 @@ GRANT ALL ON FUNCTION "public"."get_filtered_pelanggaran_ids"("p_tahun_ajaran" "
 
 
 
-GRANT ALL ON FUNCTION "public"."get_praktikan_options"() TO "anon";
+REVOKE ALL ON FUNCTION "public"."get_praktikan_options"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_praktikan_options"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."get_praktikan_options"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."gin_extract_query_trgm"("text", "internal", smallint, "internal", "internal", "internal", "internal") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gin_extract_query_trgm"("text", "internal", smallint, "internal", "internal", "internal", "internal") TO "anon";
+GRANT ALL ON FUNCTION "public"."gin_extract_query_trgm"("text", "internal", smallint, "internal", "internal", "internal", "internal") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gin_extract_query_trgm"("text", "internal", smallint, "internal", "internal", "internal", "internal") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."gin_extract_value_trgm"("text", "internal") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gin_extract_value_trgm"("text", "internal") TO "anon";
+GRANT ALL ON FUNCTION "public"."gin_extract_value_trgm"("text", "internal") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gin_extract_value_trgm"("text", "internal") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."gin_trgm_consistent"("internal", smallint, "text", integer, "internal", "internal", "internal", "internal") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gin_trgm_consistent"("internal", smallint, "text", integer, "internal", "internal", "internal", "internal") TO "anon";
+GRANT ALL ON FUNCTION "public"."gin_trgm_consistent"("internal", smallint, "text", integer, "internal", "internal", "internal", "internal") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gin_trgm_consistent"("internal", smallint, "text", integer, "internal", "internal", "internal", "internal") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."gin_trgm_triconsistent"("internal", smallint, "text", integer, "internal", "internal", "internal") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gin_trgm_triconsistent"("internal", smallint, "text", integer, "internal", "internal", "internal") TO "anon";
+GRANT ALL ON FUNCTION "public"."gin_trgm_triconsistent"("internal", smallint, "text", integer, "internal", "internal", "internal") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gin_trgm_triconsistent"("internal", smallint, "text", integer, "internal", "internal", "internal") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."gtrgm_compress"("internal") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gtrgm_compress"("internal") TO "anon";
+GRANT ALL ON FUNCTION "public"."gtrgm_compress"("internal") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gtrgm_compress"("internal") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."gtrgm_consistent"("internal", "text", smallint, "oid", "internal") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gtrgm_consistent"("internal", "text", smallint, "oid", "internal") TO "anon";
+GRANT ALL ON FUNCTION "public"."gtrgm_consistent"("internal", "text", smallint, "oid", "internal") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gtrgm_consistent"("internal", "text", smallint, "oid", "internal") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."gtrgm_decompress"("internal") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gtrgm_decompress"("internal") TO "anon";
+GRANT ALL ON FUNCTION "public"."gtrgm_decompress"("internal") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gtrgm_decompress"("internal") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."gtrgm_distance"("internal", "text", smallint, "oid", "internal") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gtrgm_distance"("internal", "text", smallint, "oid", "internal") TO "anon";
+GRANT ALL ON FUNCTION "public"."gtrgm_distance"("internal", "text", smallint, "oid", "internal") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gtrgm_distance"("internal", "text", smallint, "oid", "internal") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."gtrgm_options"("internal") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gtrgm_options"("internal") TO "anon";
+GRANT ALL ON FUNCTION "public"."gtrgm_options"("internal") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gtrgm_options"("internal") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."gtrgm_penalty"("internal", "internal", "internal") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gtrgm_penalty"("internal", "internal", "internal") TO "anon";
+GRANT ALL ON FUNCTION "public"."gtrgm_penalty"("internal", "internal", "internal") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gtrgm_penalty"("internal", "internal", "internal") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."gtrgm_picksplit"("internal", "internal") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gtrgm_picksplit"("internal", "internal") TO "anon";
+GRANT ALL ON FUNCTION "public"."gtrgm_picksplit"("internal", "internal") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gtrgm_picksplit"("internal", "internal") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."gtrgm_same"("public"."gtrgm", "public"."gtrgm", "internal") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gtrgm_same"("public"."gtrgm", "public"."gtrgm", "internal") TO "anon";
+GRANT ALL ON FUNCTION "public"."gtrgm_same"("public"."gtrgm", "public"."gtrgm", "internal") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gtrgm_same"("public"."gtrgm", "public"."gtrgm", "internal") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."gtrgm_union"("internal", "internal") TO "postgres";
+GRANT ALL ON FUNCTION "public"."gtrgm_union"("internal", "internal") TO "anon";
+GRANT ALL ON FUNCTION "public"."gtrgm_union"("internal", "internal") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."gtrgm_union"("internal", "internal") TO "service_role";
 
 
 
@@ -2409,6 +3195,83 @@ GRANT ALL ON FUNCTION "public"."prevent_role_escalation"() TO "service_role";
 GRANT ALL ON FUNCTION "public"."rls_auto_enable"() TO "anon";
 GRANT ALL ON FUNCTION "public"."rls_auto_enable"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."rls_auto_enable"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."set_limit"(real) TO "postgres";
+GRANT ALL ON FUNCTION "public"."set_limit"(real) TO "anon";
+GRANT ALL ON FUNCTION "public"."set_limit"(real) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."set_limit"(real) TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."show_limit"() TO "postgres";
+GRANT ALL ON FUNCTION "public"."show_limit"() TO "anon";
+GRANT ALL ON FUNCTION "public"."show_limit"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."show_limit"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."show_trgm"("text") TO "postgres";
+GRANT ALL ON FUNCTION "public"."show_trgm"("text") TO "anon";
+GRANT ALL ON FUNCTION "public"."show_trgm"("text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."show_trgm"("text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."similarity"("text", "text") TO "postgres";
+GRANT ALL ON FUNCTION "public"."similarity"("text", "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."similarity"("text", "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."similarity"("text", "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."similarity_dist"("text", "text") TO "postgres";
+GRANT ALL ON FUNCTION "public"."similarity_dist"("text", "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."similarity_dist"("text", "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."similarity_dist"("text", "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."similarity_op"("text", "text") TO "postgres";
+GRANT ALL ON FUNCTION "public"."similarity_op"("text", "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."similarity_op"("text", "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."similarity_op"("text", "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."strict_word_similarity"("text", "text") TO "postgres";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity"("text", "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity"("text", "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity"("text", "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_commutator_op"("text", "text") TO "postgres";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_commutator_op"("text", "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_commutator_op"("text", "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_commutator_op"("text", "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_dist_commutator_op"("text", "text") TO "postgres";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_dist_commutator_op"("text", "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_dist_commutator_op"("text", "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_dist_commutator_op"("text", "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_dist_op"("text", "text") TO "postgres";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_dist_op"("text", "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_dist_op"("text", "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_dist_op"("text", "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_op"("text", "text") TO "postgres";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_op"("text", "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_op"("text", "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."strict_word_similarity_op"("text", "text") TO "service_role";
 
 
 
@@ -2450,6 +3313,41 @@ GRANT ALL ON FUNCTION "public"."update_updated_at_column"() TO "service_role";
 
 GRANT ALL ON FUNCTION "public"."user_role"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."user_role"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."word_similarity"("text", "text") TO "postgres";
+GRANT ALL ON FUNCTION "public"."word_similarity"("text", "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."word_similarity"("text", "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."word_similarity"("text", "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."word_similarity_commutator_op"("text", "text") TO "postgres";
+GRANT ALL ON FUNCTION "public"."word_similarity_commutator_op"("text", "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."word_similarity_commutator_op"("text", "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."word_similarity_commutator_op"("text", "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."word_similarity_dist_commutator_op"("text", "text") TO "postgres";
+GRANT ALL ON FUNCTION "public"."word_similarity_dist_commutator_op"("text", "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."word_similarity_dist_commutator_op"("text", "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."word_similarity_dist_commutator_op"("text", "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."word_similarity_dist_op"("text", "text") TO "postgres";
+GRANT ALL ON FUNCTION "public"."word_similarity_dist_op"("text", "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."word_similarity_dist_op"("text", "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."word_similarity_dist_op"("text", "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."word_similarity_op"("text", "text") TO "postgres";
+GRANT ALL ON FUNCTION "public"."word_similarity_op"("text", "text") TO "anon";
+GRANT ALL ON FUNCTION "public"."word_similarity_op"("text", "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."word_similarity_op"("text", "text") TO "service_role";
 
 
 
@@ -2518,31 +3416,115 @@ GRANT ALL ON TABLE "public"."blog_tags" TO "service_role";
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE "public"."jadwal" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_admin_activation_events" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_admin_activation_events" TO "authenticated";
+GRANT ALL ON TABLE "public"."iwan_admin_activation_events" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."iwan_admin_reviews" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_admin_reviews" TO "authenticated";
+GRANT ALL ON TABLE "public"."iwan_admin_reviews" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."iwan_admin_tokens" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_admin_tokens" TO "authenticated";
+GRANT ALL ON TABLE "public"."iwan_admin_tokens" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."iwan_devices" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_devices" TO "authenticated";
+GRANT ALL ON TABLE "public"."iwan_devices" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."iwan_domain_knowledge" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_domain_knowledge" TO "authenticated";
+GRANT ALL ON TABLE "public"."iwan_domain_knowledge" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."iwan_enrichment_jobs" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_enrichment_jobs" TO "authenticated";
+GRANT ALL ON TABLE "public"."iwan_enrichment_jobs" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."iwan_evidence_labels" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_evidence_labels" TO "authenticated";
+GRANT ALL ON TABLE "public"."iwan_evidence_labels" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."iwan_evidence_logs" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_evidence_logs" TO "authenticated";
+GRANT ALL ON TABLE "public"."iwan_evidence_logs" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."iwan_pair_codes" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_pair_codes" TO "authenticated";
+GRANT ALL ON TABLE "public"."iwan_pair_codes" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."iwan_pattern_rules" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_pattern_rules" TO "authenticated";
+GRANT ALL ON TABLE "public"."iwan_pattern_rules" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."iwan_policy_exceptions" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_policy_exceptions" TO "authenticated";
+GRANT ALL ON TABLE "public"."iwan_policy_exceptions" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."iwan_room_seating_active" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_room_seating_active" TO "authenticated";
+GRANT ALL ON TABLE "public"."iwan_room_seating_active" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."iwan_rooms" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_rooms" TO "authenticated";
+GRANT ALL ON TABLE "public"."iwan_rooms" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."iwan_settings_unlock_codes" TO "anon";
+GRANT ALL ON TABLE "public"."iwan_settings_unlock_codes" TO "authenticated";
+GRANT ALL ON TABLE "public"."iwan_settings_unlock_codes" TO "service_role";
+
+
+
+GRANT SELECT ON TABLE "public"."jadwal" TO "anon";
 GRANT ALL ON TABLE "public"."jadwal" TO "authenticated";
 GRANT ALL ON TABLE "public"."jadwal" TO "service_role";
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE "public"."jadwal_jaga" TO "anon";
+GRANT SELECT ON TABLE "public"."jadwal_jaga" TO "anon";
 GRANT ALL ON TABLE "public"."jadwal_jaga" TO "authenticated";
 GRANT ALL ON TABLE "public"."jadwal_jaga" TO "service_role";
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE "public"."jadwal_pengganti" TO "anon";
+GRANT SELECT ON TABLE "public"."jadwal_pengganti" TO "anon";
 GRANT ALL ON TABLE "public"."jadwal_pengganti" TO "authenticated";
 GRANT ALL ON TABLE "public"."jadwal_pengganti" TO "service_role";
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE "public"."mata_kuliah" TO "anon";
+GRANT SELECT ON TABLE "public"."mata_kuliah" TO "anon";
 GRANT ALL ON TABLE "public"."mata_kuliah" TO "authenticated";
 GRANT ALL ON TABLE "public"."mata_kuliah" TO "service_role";
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE "public"."praktikum" TO "anon";
+GRANT SELECT ON TABLE "public"."praktikum" TO "anon";
 GRANT ALL ON TABLE "public"."praktikum" TO "authenticated";
 GRANT ALL ON TABLE "public"."praktikum" TO "service_role";
 
@@ -2560,7 +3542,7 @@ GRANT ALL ON TABLE "public"."jadwal_public_view" TO "service_role";
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE "public"."konfigurasi_modul" TO "anon";
+GRANT SELECT ON TABLE "public"."konfigurasi_modul" TO "anon";
 GRANT ALL ON TABLE "public"."konfigurasi_modul" TO "authenticated";
 GRANT ALL ON TABLE "public"."konfigurasi_modul" TO "service_role";
 
@@ -2641,7 +3623,7 @@ GRANT ALL ON TABLE "public"."pengguna" TO "service_role";
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE,MAINTAIN ON TABLE "public"."praktikan" TO "anon";
+GRANT SELECT ON TABLE "public"."praktikan" TO "anon";
 GRANT ALL ON TABLE "public"."praktikan" TO "authenticated";
 GRANT ALL ON TABLE "public"."praktikan" TO "service_role";
 
@@ -2687,7 +3669,6 @@ ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON SEQ
 
 
 ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUNCTIONS TO "postgres";
-ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUNCTIONS TO "anon";
 ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUNCTIONS TO "authenticated";
 ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUNCTIONS TO "service_role";
 

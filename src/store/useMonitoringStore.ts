@@ -13,10 +13,10 @@ export type HeartbeatPoint = {
   response_time_ms: number | null;
 };
 
-const MAX_POINTS = 60;          // 60 points per lab ~ 20 menit jika interval 20s
-const POLLING_INTERVAL_MS = 30_000; // polling fallback setiap 30 detik
-const NOW_TICK_MS = 10_000;     // tick `now` setiap 10 detik (threshold offline: 60s)
-const RECONNECT_DELAY_MS = 5_000;  // delay sebelum reconnect setelah channel error
+const MAX_POINTS = 60;            // 60 points per lab ~ 20 menit jika interval 20s
+const POLLING_INTERVAL_MS = 30_000; // polling fallback setiap 30 detik saat Realtime down
+const MIN_FETCH_COOLDOWN_MS = 25_000; // cegah burst request /api/monitoring/status ke CF Workers
+const NOW_TICK_MS = 10_000;       // tick `now` setiap 10 detik (threshold offline: 60s)
 
 interface MonitoringState {
   labStatus: LabStatus[];
@@ -37,12 +37,14 @@ let channelLab: ReturnType<typeof supabase.channel> | null = null;
 let channelHeartbeat: ReturnType<typeof supabase.channel> | null = null;
 // Mutex: menjamin init() hanya berjalan satu kali meskipun dipanggil bersamaan
 let initPromise: Promise<void> | null = null;
+// Deduplikasi & cooldown untuk fallback fetch agar tidak menguras kuota CF Workers
+let fetchInFlight: Promise<void> | null = null;
+let lastFetchAt = 0;
 // Timer referensi untuk cleanup
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let nowTimer: ReturnType<typeof setInterval> | null = null;
-let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-// Jumlah channel yang sudah SUBSCRIBED sukses
-let realtimeConnectedCount = 0;
+const subscribedChannels = new Set<string>();
+const loggedErrorChannels = new Set<string>();
 
 const stopPolling = () => {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
@@ -72,74 +74,85 @@ export const useMonitoringStore = create<MonitoringState>((set, get) => ({
 
     initPromise = (async () => {
       set({ isInitialized: true });
-      realtimeConnectedCount = 0;
+      subscribedChannels.clear();
+      loggedErrorChannels.clear();
 
-      const fetchStatus = async () => {
-        try {
-          const res = await fetch('/api/monitoring/status');
-          if (res.status === 401) {
-            // Token belum siap / sesi expired — jangan polling terus
-            return;
-          }
-          if (res.ok) {
-            const json = await res.json();
-            if (Array.isArray(json.data) && json.data.length > 0) {
-              set({ labStatus: json.data });
+      const fetchStatus = async (force = false) => {
+        if (fetchInFlight) return fetchInFlight;
+        const nowMs = Date.now();
+        if (!force && nowMs - lastFetchAt < MIN_FETCH_COOLDOWN_MS) {
+          return;
+        }
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          return;
+        }
+
+        fetchInFlight = (async () => {
+          try {
+            lastFetchAt = Date.now();
+            const res = await fetch('/api/monitoring/status');
+            if (res.status === 401) {
+              // Token belum siap / sesi expired — hentikan polling agar tidak spam
+              stopPolling();
+              return;
             }
+            if (res.ok) {
+              const json = await res.json();
+              if (Array.isArray(json.data) && json.data.length > 0) {
+                set({ labStatus: json.data });
+              }
+            }
+          } catch {
+            // Abaikan error jaringan sementara; fallback polling berikutnya akan mencoba lagi
+          } finally {
+            fetchInFlight = null;
           }
-        } catch (_err) {}
+        })();
+
+        return fetchInFlight;
       };
 
       const startPolling = () => {
         if (!pollTimer) {
-          pollTimer = setInterval(fetchStatus, POLLING_INTERVAL_MS);
+          pollTimer = setInterval(() => {
+            void fetchStatus();
+          }, POLLING_INTERVAL_MS);
         }
       };
 
-      // Initial fetch sekali saat pertama kali init untuk data paling fresh
-      await fetchStatus();
+      // Initial fetch sekali (menghormati cooldown agar tidak burst saat remount)
+      await fetchStatus(get().labStatus.length === 0);
 
-      // Polling dimulai dulu sebagai fallback, akan dimatikan saat Realtime tersambung
-      startPolling();
+      // Polling dimulai dulu sebagai fallback, akan dimatikan saat kedua channel SUBSCRIBED
+      if (subscribedChannels.size < 2) {
+        startPolling();
+      }
 
       // Global `now` ticker — satu interval untuk seluruh aplikasi
       if (!nowTimer) {
         nowTimer = setInterval(() => get()._tickNow(), NOW_TICK_MS);
       }
 
-      // Handler reuse untuk kedua channel
-      const handleChannelError = (channelName: string) => (status: string, err: any) => {
+      // Biarkan @supabase/realtime-js mengelola rejoinTimer internalnya;
+      // jangan reset initPromise atau recreate channel agar tidak memicu storm /api/monitoring/status.
+      const handleChannelStatus = (channelName: string) => (status: string, err: unknown) => {
         if (status === 'SUBSCRIBED') {
-          realtimeConnectedCount += 1;
-          // Kedua channel tersambung → matikan polling (tidak perlu lagi)
-          if (realtimeConnectedCount >= 2) {
+          subscribedChannels.add(channelName);
+          loggedErrorChannels.delete(channelName);
+          if (subscribedChannels.size >= 2) {
             stopPolling();
           }
           return;
         }
 
-        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          console.warn(`[Realtime:Store] ${channelName} channel error (${status}), reconnecting in ${RECONNECT_DELAY_MS}ms`, err);
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          subscribedChannels.delete(channelName);
+          startPolling();
 
-          // Bersihkan channel yang bermasalah
-          if (channelLab) { supabase.removeChannel(channelLab); channelLab = null; }
-          if (channelHeartbeat) { supabase.removeChannel(channelHeartbeat); channelHeartbeat = null; }
-
-          // Hentikan polling timer lama dan now timer SEBELUM reset initPromise,
-          // agar saat init() baru berjalan tidak menumpuk dua setInterval sekaligus
-          if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-          if (nowTimer) { clearInterval(nowTimer); nowTimer = null; }
-
-          realtimeConnectedCount = 0;
-          initPromise = null;
-
-          // Debounce: batalkan reconnect yang sudah dijadwalkan (hindari double-reconnect
-          // jika kedua channel error sekaligus)
-          if (reconnectTimer) clearTimeout(reconnectTimer);
-          reconnectTimer = setTimeout(() => {
-            reconnectTimer = null;
-            get().init();
-          }, RECONNECT_DELAY_MS);
+          if (status !== 'CLOSED' && !loggedErrorChannels.has(channelName)) {
+            loggedErrorChannels.add(channelName);
+            console.warn(`[Realtime:Store] ${channelName} channel ${status}; using 30s polling fallback`, err);
+          }
         }
       };
 
@@ -163,7 +176,7 @@ export const useMonitoringStore = create<MonitoringState>((set, get) => ({
               });
             }
           )
-          .subscribe(handleChannelError('Lab'));
+          .subscribe(handleChannelStatus('Lab'));
       }
 
       // Setup WebSocket Subscription untuk monitoring_heartbeat_log
@@ -196,7 +209,7 @@ export const useMonitoringStore = create<MonitoringState>((set, get) => ({
               });
             }
           )
-          .subscribe(handleChannelError('Heartbeat'));
+          .subscribe(handleChannelStatus('Heartbeat'));
       }
     })();
 
@@ -206,10 +219,11 @@ export const useMonitoringStore = create<MonitoringState>((set, get) => ({
   cleanup: () => {
     if (channelLab) { supabase.removeChannel(channelLab); channelLab = null; }
     if (channelHeartbeat) { supabase.removeChannel(channelHeartbeat); channelHeartbeat = null; }
-    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    stopPolling();
     if (nowTimer) { clearInterval(nowTimer); nowTimer = null; }
-    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-    realtimeConnectedCount = 0;
+    subscribedChannels.clear();
+    loggedErrorChannels.clear();
+    fetchInFlight = null;
     initPromise = null;
     set({ isInitialized: false });
   },

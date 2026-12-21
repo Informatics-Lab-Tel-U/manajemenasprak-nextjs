@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Play, RefreshCw, Search, Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { useTermStore } from '@/store/useTermStore';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,7 +19,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import LmsAuditTable, { type LmsAuditTableRow } from '@/components/jadwal/LmsAuditTable';
-import { useTermStore } from '@/store/useTermStore';
+import { getNavBadge } from '@/config/navigation';
+import { NavBadgePill } from '@/components/layout/NavBadgePill';
 import { fetchJadwalByTerm, fetchJadwalPenggantiByTerm } from '@/lib/fetchers/jadwalFetcher';
 import { fetchModulSchedule, type ModulScheduleEntryDto } from '@/lib/fetchers/modulScheduleFetcher';
 import {
@@ -636,9 +638,12 @@ export default function LmsAuditClientPage() {
     <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-4">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-            Audit PJ Modul
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+              Audit PJ Modul
+            </h1>
+            <NavBadgePill badge={getNavBadge('/jadwal/lms-audit')} size="md" />
+          </div>
           <p className="text-sm text-muted-foreground mt-0.5">
             Cek jadwal buka/tutup, grup, dan attempt LMS.
           </p>

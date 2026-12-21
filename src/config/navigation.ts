@@ -173,3 +173,18 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
 ];
+
+export function getNavBadge(href: string): NavBadge | undefined {
+  const base = href.split('?')[0];
+  for (const group of NAV_GROUPS) {
+    for (const item of group.items) {
+      if ('items' in item) {
+        const sub = item.items.find((s) => s.href.split('?')[0] === base);
+        if (sub?.badge) return sub.badge;
+      } else if (item.href.split('?')[0] === base) {
+        return item.badge;
+      }
+    }
+  }
+  return undefined;
+}

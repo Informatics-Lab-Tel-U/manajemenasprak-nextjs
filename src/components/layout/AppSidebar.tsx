@@ -27,20 +27,8 @@ import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/component
 import { AccountSwitcher } from '../sidebar/AccountSwitcher';
 import type { Role } from '@/config/rbac';
 import { hasAccess } from '@/config/rbac';
-import { NAV_GROUPS, type NavBadge } from '@/config/navigation';
-import { Badge } from '@/components/ui/badge';
-
-function SidebarNavBadge({ badge }: { badge?: NavBadge }) {
-  if (!badge) return null;
-  return (
-    <Badge
-      variant={badge === 'BETA' ? 'secondary' : 'outline'}
-      className="ml-auto px-1.5 py-0 text-[10px] font-medium leading-4 shrink-0 group-data-[collapsible=icon]:hidden"
-    >
-      {badge}
-    </Badge>
-  );
-}
+import { NAV_GROUPS } from '@/config/navigation';
+import { NavBadgePill } from '@/components/layout/NavBadgePill';
 
 type AppSidebarProps = React.ComponentProps<typeof Sidebar> & {
   user: {
@@ -123,7 +111,10 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
                             <SidebarMenuButton tooltip={item.label} isActive={isActive}>
                               <Icon />
                               <span>{item.label}</span>
-                              <SidebarNavBadge badge={item.badge} />
+                              <NavBadgePill
+                                badge={item.badge}
+                                className="ml-auto group-data-[collapsible=icon]:hidden"
+                              />
                               <ChevronRight
                                 className={`${item.badge ? 'ml-1' : 'ml-auto'} transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90`}
                               />
@@ -159,7 +150,10 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
                                     <SidebarMenuSubButton asChild isActive={isSubActive}>
                                       <Link prefetch={false} href={subItem.href} className="flex items-center w-full">
                                         <span className="truncate">{subItem.label}</span>
-                                        <SidebarNavBadge badge={subItem.badge} />
+                                        <NavBadgePill
+                                          badge={subItem.badge}
+                                          className="ml-auto group-data-[collapsible=icon]:hidden"
+                                        />
                                       </Link>
                                     </SidebarMenuSubButton>
                                   </SidebarMenuSubItem>
@@ -182,7 +176,10 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
                         <Link prefetch={false} href={item.href} className="flex items-center w-full">
                           <Icon />
                           <span className="truncate">{item.label}</span>
-                          <SidebarNavBadge badge={item.badge} />
+                          <NavBadgePill
+                            badge={item.badge}
+                            className="ml-auto group-data-[collapsible=icon]:hidden"
+                          />
                         </Link>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
