@@ -55,7 +55,7 @@ export const ROLE_ALLOWED_PATHS: Record<Role, string[]> = {
     '/blog',
     '/iwan',
   ],
-  ASPRAK_KOOR: ['/pelanggaran', '/panduan'],
+  ASPRAK_KOOR: ['/pelanggaran', '/panduan', '/jadwal/lms-audit'],
   ASPRAK: ['/jadwal', '/jadwal-jaga', '/panduan'],
   // MAHASISWA & INTERN tidak punya akses ke manajemenasprak — akan di-redirect keluar
   MAHASISWA: [],
@@ -89,6 +89,10 @@ export const ROLE_DEFAULT_REDIRECT: Record<Role, string> = {
  */
 export function hasAccess(role: Role, urlPath: string): boolean {
   const pathname = urlPath.split('?')[0];
+  // Audit PJ Modul is restricted to ADMIN, ASLAB, and ASPRAK_KOOR (backend parity).
+  if (role === 'ASPRAK' && (pathname === '/jadwal/lms-audit' || pathname.startsWith('/jadwal/lms-audit/'))) {
+    return false;
+  }
   const allowed = ROLE_ALLOWED_PATHS[role];
   // Fail-closed: unknown roles are denied rather than crashing the middleware.
   if (!allowed) return false;

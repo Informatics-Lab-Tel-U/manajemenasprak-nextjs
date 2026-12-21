@@ -4,6 +4,7 @@ import {
   Ban,
   BookOpen,
   Calendar,
+  ClipboardCheck,
   DoorOpen,
   FileSpreadsheet,
   FileText,
@@ -25,9 +26,12 @@ import {
   Users,
 } from 'lucide-react';
 
+export type NavBadge = 'BETA' | 'TEST';
+
 export type NavSubItem = {
   label: string;
   href: string;
+  badge?: NavBadge;
 };
 
 /** Item tanpa sub-menu: langsung membuka halaman. */
@@ -35,6 +39,7 @@ export type NavLeaf = {
   label: string;
   href: string;
   icon: React.ElementType;
+  badge?: NavBadge;
 };
 
 /** Item dengan sub-menu: hanya membuka/menutup daftar, tidak punya halaman sendiri. */
@@ -42,6 +47,7 @@ export type NavParent = {
   label: string;
   icon: React.ElementType;
   items: NavSubItem[];
+  badge?: NavBadge;
 };
 
 export type NavItem = NavLeaf | NavParent;
@@ -74,6 +80,12 @@ export const NAV_GROUPS: NavGroup[] = [
           { label: 'Jadwal Pengganti', href: '/jadwal/pengganti' },
           { label: 'Tanggal Modul', href: '/jadwal/modul' },
         ],
+      },
+      {
+        label: 'Audit PJ Modul',
+        href: '/jadwal/lms-audit',
+        icon: ClipboardCheck,
+        badge: 'BETA',
       },
       {
         label: 'Penjagaan',

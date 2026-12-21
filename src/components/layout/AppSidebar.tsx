@@ -27,7 +27,20 @@ import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/component
 import { AccountSwitcher } from '../sidebar/AccountSwitcher';
 import type { Role } from '@/config/rbac';
 import { hasAccess } from '@/config/rbac';
-import { NAV_GROUPS } from '@/config/navigation';
+import { NAV_GROUPS, type NavBadge } from '@/config/navigation';
+import { Badge } from '@/components/ui/badge';
+
+function SidebarNavBadge({ badge }: { badge?: NavBadge }) {
+  if (!badge) return null;
+  return (
+    <Badge
+      variant={badge === 'BETA' ? 'secondary' : 'outline'}
+      className="ml-auto px-1.5 py-0 text-[10px] font-medium leading-4 shrink-0 group-data-[collapsible=icon]:hidden"
+    >
+      {badge}
+    </Badge>
+  );
+}
 
 type AppSidebarProps = React.ComponentProps<typeof Sidebar> & {
   user: {
@@ -110,7 +123,10 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
                             <SidebarMenuButton tooltip={item.label} isActive={isActive}>
                               <Icon />
                               <span>{item.label}</span>
-                              <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
+                              <SidebarNavBadge badge={item.badge} />
+                              <ChevronRight
+                                className={`${item.badge ? 'ml-1' : 'ml-auto'} transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90`}
+                              />
                             </SidebarMenuButton>
                           </CollapsibleTrigger>
                           <CollapsibleContent>
@@ -141,8 +157,9 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
                                 return (
                                   <SidebarMenuSubItem key={subItem.href}>
                                     <SidebarMenuSubButton asChild isActive={isSubActive}>
-                                      <Link prefetch={false} href={subItem.href}>
-                                        <span>{subItem.label}</span>
+                                      <Link prefetch={false} href={subItem.href} className="flex items-center w-full">
+                                        <span className="truncate">{subItem.label}</span>
+                                        <SidebarNavBadge badge={subItem.badge} />
                                       </Link>
                                     </SidebarMenuSubButton>
                                   </SidebarMenuSubItem>
@@ -162,9 +179,10 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
                         isActive={pathname === item.href || pathname.startsWith(item.href + '/')}
                         tooltip={item.label}
                       >
-                        <Link prefetch={false} href={item.href}>
+                        <Link prefetch={false} href={item.href} className="flex items-center w-full">
                           <Icon />
-                          <span>{item.label}</span>
+                          <span className="truncate">{item.label}</span>
+                          <SidebarNavBadge badge={item.badge} />
                         </Link>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
