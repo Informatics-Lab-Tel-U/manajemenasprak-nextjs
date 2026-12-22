@@ -31,7 +31,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import type { LmsAuditFindingDto } from '@/lib/fetchers/lmsAuditFetcher';
+import type { LmsAuditFindingDto, LmsAuditRuleDto } from '@/lib/fetchers/lmsAuditFetcher';
+import {
+  deriveStatusFromFindings,
+  getActivityShortLabel,
+  type CellAuditStatus,
+} from '@/lib/lmsAuditRules';
 
 const TABLE_EDGE_PADDING =
   '[&_th:first-child]:pl-4 [&_td:first-child]:pl-4 [&_th:last-child]:pr-4 [&_td:last-child]:pr-4';
@@ -53,14 +58,14 @@ export interface LmsAuditTableRow {
   jam: string;
   tanggal: string | null;
   isPengganti: boolean;
-  tpWindow: string;
-  jurnalWindow: string;
-  status: 'OK' | 'HAS_ISSUES' | 'PENDING';
+  activityWindows: Record<string, string>;
+  status: CellAuditStatus;
   findings: LmsAuditFindingDto[];
 }
 
 interface LmsAuditTableProps {
   data: LmsAuditTableRow[];
+  classRules: LmsAuditRuleDto[];
   loading: boolean;
   hasRun: boolean;
   emptyMessage: string;
@@ -77,7 +82,7 @@ function formatDateShort(dateStr: string): string {
   });
 }
 
-function AuditStatusBadge({ status }: { status: LmsAuditTableRow['status'] }) {
+function CellStatusBadge({ status }: { status: CellAuditStatus }) {
   if (status === 'OK') {
     return (
       <Badge
@@ -88,14 +93,28 @@ function AuditStatusBadge({ status }: { status: LmsAuditTableRow['status'] }) {
       </Badge>
     );
   }
-  if (status === 'HAS_ISSUES') {
-    return <Badge variant="destructive">Perlu Cek</Badge>;
+  if (status === 'MISSING') {
+    return <Badge variant="destructive">Tidak Ada</Badge>;
+  }
+  if (status === 'ERROR') {
+    return <Badge variant="destructive">Error</Badge>;
+  }
+  if (status === 'WARNING') {
+    return (
+      <Badge
+        variant="outline"
+        className="border-amber-500/40 text-amber-700 dark:text-amber-400"
+      >
+        Warning
+      </Badge>
+    );
   }
   return <Badge variant="secondary">Belum Dicek</Badge>;
 }
 
 export default function LmsAuditTable({
   data,
+  classRules,
   loading,
   hasRun,
   emptyMessage,
@@ -103,8 +122,8 @@ export default function LmsAuditTable({
 }: LmsAuditTableProps) {
   const [sorting, setSorting] = useState<SortingState>([]);
 
-  const columns = useMemo<ColumnDef<LmsAuditTableRow>[]>(
-    () => [
+  const columns = useMemo<ColumnDef<LmsAuditTableRow>[]>(() => {
+    const baseCols: ColumnDef<LmsAuditTableRow>[] = [
       {
         accessorKey: 'kelas',
         header: ({ column }) => (
@@ -156,24 +175,33 @@ export default function LmsAuditTable({
           </div>
         ),
       },
-      {
-        id: 'tpWindow',
-        header: 'Target TP (1 attempt)',
-        cell: ({ row }) => (
-          <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-            {row.original.tpWindow}
-          </span>
-        ),
+    ];
+
+    const dynamicRuleCols: ColumnDef<LmsAuditTableRow>[] = classRules.map((rule) => ({
+      id: `activity-${rule.activity_type}`,
+      header: () => (
+        <span className="whitespace-nowrap">
+          {getActivityShortLabel(rule.activity_type)}
+        </span>
+      ),
+      cell: ({ row }) => {
+        const cellFindings = row.original.findings.filter(
+          (f) => f.activity_type === rule.activity_type,
+        );
+        const status = deriveStatusFromFindings(cellFindings, hasRun);
+        const windowText = row.original.activityWindows[rule.activity_type] ?? '-';
+        return (
+          <div className="flex flex-col items-start gap-1">
+            <CellStatusBadge status={status} />
+            <span className="text-[11px] text-muted-foreground tabular-nums whitespace-nowrap">
+              {windowText}
+            </span>
+          </div>
+        );
       },
-      {
-        id: 'jurnalWindow',
-        header: 'Target Jurnal (1 attempt)',
-        cell: ({ row }) => (
-          <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-            {row.original.jurnalWindow}
-          </span>
-        ),
-      },
+    }));
+
+    const trailingCols: ColumnDef<LmsAuditTableRow>[] = [
       {
         accessorKey: 'status',
         header: ({ column }) => (
@@ -182,11 +210,21 @@ export default function LmsAuditTable({
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
             className="-ml-4 hover:bg-transparent whitespace-nowrap"
           >
-            Status LMS
+            Ringkasan
             <ArrowUpDown className="ml-2 h-4 w-4" aria-hidden="true" />
           </Button>
         ),
-        cell: ({ row }) => <AuditStatusBadge status={row.original.status} />,
+        cell: ({ row }) => {
+          const count = row.original.findings.length;
+          return (
+            <div className="flex items-center gap-1.5">
+              <CellStatusBadge status={row.original.status} />
+              {hasRun && count > 0 && (
+                <span className="text-xs text-muted-foreground tabular-nums">({count})</span>
+              )}
+            </div>
+          );
+        },
       },
       {
         id: 'actions',
@@ -204,9 +242,10 @@ export default function LmsAuditTable({
           </div>
         ),
       },
-    ],
-    [hasRun, onViewDetail],
-  );
+    ];
+
+    return [...baseCols, ...dynamicRuleCols, ...trailingCols];
+  }, [classRules, hasRun, onViewDetail]);
 
   const table = useReactTable({
     data,
@@ -223,6 +262,8 @@ export default function LmsAuditTable({
     },
   });
 
+  const skeletonColCount = Math.max(4 + classRules.length, 5);
+
   if (loading) {
     return (
       <div className="space-y-4">
@@ -230,7 +271,7 @@ export default function LmsAuditTable({
           <Table className={`2xl:text-base ${TABLE_EDGE_PADDING}`}>
             <TableHeader className="bg-muted">
               <TableRow>
-                {Array.from({ length: 6 }).map((_, i) => (
+                {Array.from({ length: skeletonColCount }).map((_, i) => (
                   <TableHead key={i}>
                     <Skeleton className="h-5 w-full" />
                   </TableHead>
@@ -240,7 +281,7 @@ export default function LmsAuditTable({
             <TableBody>
               {Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={i}>
-                  {Array.from({ length: 6 }).map((_, j) => (
+                  {Array.from({ length: skeletonColCount }).map((_, j) => (
                     <TableCell key={j}>
                       <Skeleton className="h-5 w-full" />
                     </TableCell>
@@ -256,7 +297,7 @@ export default function LmsAuditTable({
 
   return (
     <div className="space-y-4">
-      <div className="overflow-hidden rounded-md border">
+      <div className="overflow-x-auto rounded-md border">
         <Table className={`2xl:text-base ${TABLE_EDGE_PADDING}`}>
           <TableHeader className="bg-muted">
             {table.getHeaderGroups().map((headerGroup) => (
@@ -296,7 +337,6 @@ export default function LmsAuditTable({
         </Table>
       </div>
 
-      {/* Pagination Controls (konsisten dengan JadwalPenggantiTable) */}
       <div className="flex flex-col gap-4 md:gap-0 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2">
           <p className="text-sm font-medium whitespace-nowrap">Baris per halaman</p>

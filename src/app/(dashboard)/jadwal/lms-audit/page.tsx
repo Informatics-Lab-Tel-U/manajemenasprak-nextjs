@@ -15,5 +15,5 @@ export default async function LmsAuditPage() {
   if (!hasAccess(user.pengguna.role, '/jadwal/lms-audit')) {
     redirect(ROLE_DEFAULT_REDIRECT[user.pengguna.role] || '/');
   }
-  return <LmsAuditClientPage />;
+  return <LmsAuditClientPage userRole={user.pengguna.role} />;
 }

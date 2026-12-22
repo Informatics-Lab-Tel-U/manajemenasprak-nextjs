@@ -5,12 +5,12 @@ import { Play, RefreshCw, Search, Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useTermStore } from '@/store/useTermStore';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -18,6 +18,9 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import LmsAuditCourseSummary from '@/components/jadwal/LmsAuditCourseSummary';
+import LmsAuditDetailDialog from '@/components/jadwal/LmsAuditDetailDialog';
+import LmsAuditRuleDialog from '@/components/jadwal/LmsAuditRuleDialog';
 import LmsAuditTable, { type LmsAuditTableRow } from '@/components/jadwal/LmsAuditTable';
 import { getNavBadge } from '@/config/navigation';
 import { NavBadgePill } from '@/components/layout/NavBadgePill';
@@ -25,19 +28,30 @@ import { fetchJadwalByTerm, fetchJadwalPenggantiByTerm } from '@/lib/fetchers/ja
 import { fetchModulSchedule, type ModulScheduleEntryDto } from '@/lib/fetchers/modulScheduleFetcher';
 import {
   fetchAndCheckLmsAudit,
+  fetchCourseTemplateLink,
   fetchLmsAuditRuns,
+  fetchLmsAuditScope,
   fetchLmsMappings,
   fetchLmsRules,
   fetchLmsRunDetail,
+  fetchLmsTemplates,
   runLmsAuditCheck,
   saveLmsMapping,
-  saveLmsRule,
   type LmsAuditFindingDto,
   type LmsAuditRuleDto,
   type LmsAuditRunDto,
+  type LmsAuditScopeDto,
+  type LmsAuditTemplateDto,
   type LmsCourseMappingDto,
 } from '@/lib/fetchers/lmsAuditFetcher';
+import {
+  deriveStatusFromFindings,
+  formatRuleWindowSummary,
+  RULE_PRESETS,
+  type EditableRuleType,
+} from '@/lib/lmsAuditRules';
 import { determineActiveModul } from '@/utils/jagaUtils';
+import type { Role } from '@/config/roles';
 import type { Jadwal } from '@/types/database';
 
 const DAY_OFFSET: Record<string, number> = {
@@ -56,19 +70,9 @@ function addDays(dateStr: string, days: number): string {
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
 }
 
-function formatDateShort(dateStr: string): string {
-  const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return dt.toLocaleDateString('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    timeZone: 'UTC',
-  });
-}
-
 function addMinutesToTime(jam: string, offsetMinutes: number): string {
   const [h, m] = jam.trim().split(':').map(Number);
-  const total = ((h || 0) * 60 + (m || 0) + offsetMinutes) % 1440;
+  const total = (((h || 0) * 60 + (m || 0) + offsetMinutes) % 1440 + 1440) % 1440;
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
 
@@ -82,106 +86,101 @@ function normalizeKelasName(kelas: string): string {
   return kelas.trim().replace(/\s*\(\d+\)\s*$/, '').trim();
 }
 
-type ClassScheduleAuditRow = LmsAuditTableRow;
-
-const RULE_DEFAULTS: Record<
-  'JURNAL_QUIZ' | 'TA_QUIZ' | 'PG_QUIZ' | 'TP_QUIZ' | 'TP_ASSIGN',
-  {
-    label: string;
-    modname: 'quiz' | 'assign';
-    scope: 'PER_CLASS' | 'PER_COURSE';
-    anchor_ref: 'CLASS_START' | 'MODUL_MONDAY';
-    title_pattern: string;
-    open_day_offset: number;
-    open_offset_minutes: number;
-    duration_minutes: number;
-    attempts_allowed: number;
-    require_group_restriction: boolean;
-  }
-> = {
-  JURNAL_QUIZ: {
-    label: 'Jurnal (Quiz)',
-    modname: 'quiz',
-    scope: 'PER_CLASS',
-    anchor_ref: 'CLASS_START',
-    title_pattern: '^\\[{group}\\]\\s*JURNAL\\s+MODUL\\s*{modul}\\b',
-    open_day_offset: 0,
-    open_offset_minutes: 10,
-    duration_minutes: 100,
-    attempts_allowed: 1,
-    require_group_restriction: true,
-  },
-  TA_QUIZ: {
-    label: 'Tes Akhir (Quiz)',
-    modname: 'quiz',
-    scope: 'PER_CLASS',
-    anchor_ref: 'CLASS_START',
-    title_pattern: '^\\[{group}\\]\\s*TES\\s+AKHIR.*MODUL\\s*{modul}\\b',
-    open_day_offset: 0,
-    open_offset_minutes: 100,
-    duration_minutes: 10,
-    attempts_allowed: 1,
-    require_group_restriction: true,
-  },
-  PG_QUIZ: {
-    label: 'Pilihan Ganda (Quiz)',
-    modname: 'quiz',
-    scope: 'PER_CLASS',
-    anchor_ref: 'CLASS_START',
-    title_pattern: '^\\[{group}\\]\\s*Pilihan Ganda.*Modul\\s*{modul}\\b',
-    open_day_offset: 0,
-    open_offset_minutes: 10,
-    duration_minutes: 15,
-    attempts_allowed: 1,
-    require_group_restriction: true,
-  },
-  TP_QUIZ: {
-    label: 'TP (Quiz / Kuis Awal)',
-    modname: 'quiz',
-    scope: 'PER_CLASS',
-    anchor_ref: 'MODUL_MONDAY',
-    title_pattern: '(Kuis Awal|TP).*Modul\\s*{modul}.*{group}',
-    open_day_offset: -2,
-    open_offset_minutes: 0,
-    duration_minutes: 54 * 60,
-    attempts_allowed: 2,
-    require_group_restriction: true,
-  },
-  TP_ASSIGN: {
-    label: 'TP (Assignment)',
-    modname: 'assign',
-    scope: 'PER_COURSE',
-    anchor_ref: 'MODUL_MONDAY',
-    title_pattern: '^TP\\s+MODUL\\s*{modul}\\b',
-    open_day_offset: -3,
-    open_offset_minutes: 18 * 60,
-    duration_minutes: 60 * 60,
-    attempts_allowed: 1,
-    require_group_restriction: false,
-  },
+type LmsEnrolledCourse = {
+  id: number;
+  shortname: string;
+  fullname: string;
+  coursecategory: string;
+  visible: boolean;
 };
 
-type CustomRuleType = keyof typeof RULE_DEFAULTS;
+const PRODI_CODE_MAP: Record<string, string[]> = {
+  INFORMATIKA: ['IF'],
+  'INFORMATIKA PJJ': ['IFPJJ'],
+  'REKAYASA PERANGKAT LUNAK': ['RPL', 'SE'],
+  'TEKNOLOGI INFORMASI': ['IT'],
+  'DATA SAINS': ['DS'],
+};
 
-const MODUL_DAY_OPTIONS = [
-  { label: 'Jumat (H-3)', offset: -3 },
-  { label: 'Sabtu (H-2)', offset: -2 },
-  { label: 'Minggu (H-1)', offset: -1 },
-  { label: 'Senin (H+0)', offset: 0 },
-  { label: 'Selasa (H+1)', offset: 1 },
-];
-
-function minutesToTimeInput(mins: number): string {
-  const safe = ((mins % 1440) + 1440) % 1440;
-  return `${String(Math.floor(safe / 60)).padStart(2, '0')}:${String(safe % 60).padStart(2, '0')}`;
+function normalizeCourseText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/\bobyek\b/g, 'objek')
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
-function timeInputToMinutes(val: string): number {
-  const [h, m] = val.split(':').map(Number);
-  return (h || 0) * 60 + (m || 0);
+function normalizeTermDigits(term: string): string {
+  return term.replace(/\D/g, '');
 }
 
-export default function LmsAuditClientPage() {
+function matchLmsCourse(
+  courses: LmsEnrolledCourse[],
+  mk: { nama: string; prodi: string },
+  term: string,
+): LmsEnrolledCourse | null {
+  if (courses.length === 0) return null;
+
+  const targetName = normalizeCourseText(mk.nama);
+  const targetTokens = new Set(targetName.split(' ').filter((t) => t.length > 1));
+  const prodiUpper = mk.prodi.toUpperCase().replace(/^S1\s+/, '').trim();
+  const prodiCodes = PRODI_CODE_MAP[prodiUpper] ?? [prodiUpper.replace(/\s+/g, '')];
+  const isPjjTarget = prodiUpper.includes('PJJ') || targetName.includes('pjj');
+  const termDigits = normalizeTermDigits(term);
+
+  let best: { course: LmsEnrolledCourse; score: number } | null = null;
+
+  for (const c of courses) {
+    const sn = c.shortname.toUpperCase();
+    const fn = normalizeCourseText(c.fullname);
+    const isPrak = sn.startsWith('PRAK-');
+    let score = isPrak ? 30 : 0;
+
+    if (termDigits && sn.includes(termDigits)) {
+      score += 20;
+    } else if (termDigits && normalizeTermDigits(c.coursecategory) === termDigits) {
+      score += 12;
+    }
+
+    const snParts = sn.split('-');
+    const snProdi = snParts[snParts.length - 1] ?? '';
+    const isPjjCourse = snProdi.includes('PJJ') || fn.includes('pjj');
+    if (isPjjTarget === isPjjCourse) {
+      score += 15;
+    } else {
+      score -= 20;
+    }
+
+    if (prodiUpper && (prodiCodes.includes(snProdi) || (prodiUpper.length >= 2 && fn.includes(normalizeCourseText(prodiUpper))))) {
+      score += 25;
+    }
+
+    if (targetTokens.size > 0) {
+      const fnTokens = new Set(fn.split(' '));
+      let matched = 0;
+      for (const tok of targetTokens) {
+        if (fnTokens.has(tok)) matched += 1;
+      }
+      score += Math.round((matched / targetTokens.size) * 50);
+    }
+
+    if (!best || score > best.score) {
+      best = { course: c, score };
+    }
+  }
+
+  return best && best.score >= 55 ? best.course : null;
+}
+
+type DetailModalState = {
+  title: string;
+  subtitle?: string;
+  findings: LmsAuditFindingDto[];
+};
+
+export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
+  const canManageRules = userRole === 'ADMIN' || userRole === 'ASLAB';
   const { activeTerm } = useTermStore();
   const term = activeTerm || '';
 
@@ -189,8 +188,11 @@ export default function LmsAuditClientPage() {
   const [penggantiList, setPenggantiList] = useState<any[]>([]);
   const [modulSchedule, setModulSchedule] = useState<ModulScheduleEntryDto[]>([]);
   const [mappings, setMappings] = useState<LmsCourseMappingDto[]>([]);
+  const [auditScope, setAuditScope] = useState<LmsAuditScopeDto | null>(null);
   const [runs, setRuns] = useState<LmsAuditRunDto[]>([]);
-  const [rules, setRules] = useState<LmsAuditRuleDto[]>([]);
+  const [effectiveRules, setEffectiveRules] = useState<LmsAuditRuleDto[]>([]);
+  const [templates, setTemplates] = useState<LmsAuditTemplateDto[]>([]);
+  const [linkedTemplate, setLinkedTemplate] = useState<LmsAuditTemplateDto | null>(null);
   const [latestFindings, setLatestFindings] = useState<LmsAuditFindingDto[]>([]);
 
   const [selectedMkId, setSelectedMkId] = useState<string>('');
@@ -203,17 +205,13 @@ export default function LmsAuditClientPage() {
   const [auditing, setAuditing] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
-  const [savingRule, setSavingRule] = useState(false);
-  const [ruleType, setRuleType] = useState<CustomRuleType>('JURNAL_QUIZ');
-  const [ruleOpenOffset, setRuleOpenOffset] = useState('10');
-  const [ruleDuration, setRuleDuration] = useState('90');
-  const [ruleOpenDay, setRuleOpenDay] = useState('-3');
-  const [ruleOpenTime, setRuleOpenTime] = useState('18:00');
-  const [ruleCloseDay, setRuleCloseDay] = useState('0');
-  const [ruleCloseTime, setRuleCloseTime] = useState('06:00');
-  const [ruleAttempts, setRuleAttempts] = useState('1');
+  const [suggestedRuleType, setSuggestedRuleType] = useState<EditableRuleType | undefined>(undefined);
   const [extReady, setExtReady] = useState(false);
-  const [detailRow, setDetailRow] = useState<ClassScheduleAuditRow | null>(null);
+  const [lmsCourses, setLmsCourses] = useState<LmsEnrolledCourse[]>([]);
+  const [loadingCourses, setLoadingCourses] = useState(false);
+  const [coursesError, setCoursesError] = useState('');
+  const [manualCourseMode, setManualCourseMode] = useState(false);
+  const [detailState, setDetailState] = useState<DetailModalState | null>(null);
 
   useEffect(() => {
     const detect = () => {
@@ -233,67 +231,7 @@ export default function LmsAuditClientPage() {
       detect();
       window.postMessage({ type: 'MANAS_LMS_EXT_PING' }, window.location.origin);
     }, 500);
-    const handleSelectRuleType = (next: CustomRuleType) => {
-    setRuleType(next);
-    const preset = RULE_DEFAULTS[next];
-    const existing = rules.find((r) => r.activity_type === next);
-    setRuleOpenOffset(String(existing?.open_offset_minutes ?? preset.open_offset_minutes));
-    setRuleDuration(String(existing?.duration_minutes ?? preset.duration_minutes));
-    setRuleOpenDay(String(existing?.open_day_offset ?? preset.open_day_offset));
-    setRuleOpenTime(minutesToTimeInput(existing?.open_offset_minutes ?? preset.open_offset_minutes));
-    setRuleCloseDay(String(existing?.close_day_offset ?? 0));
-    setRuleCloseTime(minutesToTimeInput(existing?.close_offset_minutes ?? 6 * 60));
-    setRuleAttempts(String(existing?.attempts_allowed ?? preset.attempts_allowed));
-  };
-
-  const handleSaveRule = async () => {
-    if (!selectedMkId) return;
-    const preset = RULE_DEFAULTS[ruleType];
-    const attempts = Number(ruleAttempts);
-    if (!Number.isFinite(attempts) || attempts < 1) {
-      toast.error('Jumlah attempt minimal 1.');
-      return;
-    }
-
-    const isDayTime = preset.anchor_ref === 'MODUL_MONDAY';
-    const openOffset = isDayTime ? timeInputToMinutes(ruleOpenTime) : Number(ruleOpenOffset);
-    const duration = Number(ruleDuration);
-    if (!isDayTime && (!Number.isFinite(openOffset) || !Number.isFinite(duration) || duration <= 0)) {
-      toast.error('Isi angka offset dan durasi yang valid.');
-      return;
-    }
-
-    setSavingRule(true);
-    try {
-      const res = await saveLmsRule({
-        id_mata_kuliah: selectedMkId,
-        activity_type: ruleType,
-        modname: preset.modname,
-        scope: preset.scope,
-        title_pattern: preset.title_pattern,
-        anchor_ref: preset.anchor_ref,
-        open_day_offset: isDayTime ? Number(ruleOpenDay) : 0,
-        open_offset_minutes: openOffset,
-        close_day_offset: isDayTime ? Number(ruleCloseDay) : 0,
-        close_offset_minutes: isDayTime ? timeInputToMinutes(ruleCloseTime) : null,
-        duration_minutes: isDayTime ? null : duration,
-        attempts_allowed: attempts,
-        require_group_restriction: preset.require_group_restriction,
-        require_hidden_restriction: true,
-      });
-      if (!res.ok) {
-        toast.error(res.error || 'Gagal menyimpan aturan khusus.');
-        return;
-      }
-      toast.success(`Aturan ${preset.label} disimpan.`);
-      await loadAuditRuns();
-      setRulesOpen(false);
-    } finally {
-      setSavingRule(false);
-    }
-  };
-
-  return () => {
+    return () => {
       window.removeEventListener('message', onMessage);
       window.clearTimeout(timer);
     };
@@ -303,14 +241,34 @@ export default function LmsAuditClientPage() {
     if (!term) return;
     setLoading(true);
     try {
-      const [jadwalRes, pgRes, modulRes, mapRes] = await Promise.all([
+      const [jadwalRes, pgRes, modulRes, mapRes, scopeRes, tplListRes] = await Promise.all([
         fetchJadwalByTerm(term),
         fetchJadwalPenggantiByTerm(term),
         fetchModulSchedule(term),
         fetchLmsMappings(term),
+        fetchLmsAuditScope(),
+        fetchLmsTemplates(),
       ]);
 
-      const nextJadwal = jadwalRes.ok && jadwalRes.data ? jadwalRes.data : [];
+      if (tplListRes.ok && tplListRes.data) {
+        setTemplates(tplListRes.data);
+      }
+
+      const resolvedScope: LmsAuditScopeDto | null =
+        scopeRes.ok && scopeRes.data
+          ? scopeRes.data
+          : canManageRules
+            ? { unrestricted: true, allowedPraktikumIds: null, allowedMataKuliahIds: null }
+            : { unrestricted: false, allowedPraktikumIds: [], allowedMataKuliahIds: [] };
+      setAuditScope(resolvedScope);
+
+      const allowedSet =
+        resolvedScope.unrestricted || !resolvedScope.allowedMataKuliahIds
+          ? null
+          : new Set(resolvedScope.allowedMataKuliahIds);
+      const rawJadwal = jadwalRes.ok && jadwalRes.data ? jadwalRes.data : [];
+      const nextJadwal = allowedSet ? rawJadwal.filter((j) => allowedSet.has(j.id_mk)) : rawJadwal;
+
       setJadwalList(nextJadwal);
       setPenggantiList(pgRes.ok && pgRes.data ? pgRes.data : []);
       if (mapRes.ok && mapRes.data) setMappings(mapRes.data);
@@ -331,30 +289,58 @@ export default function LmsAuditClientPage() {
     } finally {
       setLoading(false);
     }
-  }, [term]);
+  }, [term, canManageRules]);
 
   useEffect(() => {
     void loadTermData();
   }, [loadTermData]);
 
+  const loadCourseRuleConfig = useCallback(async () => {
+    if (!selectedMkId) {
+      setEffectiveRules([]);
+      setLinkedTemplate(null);
+      return;
+    }
+    const [rulesRes, tplLinkRes] = await Promise.all([
+      fetchLmsRules(selectedMkId, { effective: true }),
+      fetchCourseTemplateLink(selectedMkId),
+    ]);
+    if (rulesRes.ok && rulesRes.data && rulesRes.data.length > 0) {
+      setEffectiveRules(rulesRes.data);
+    } else {
+      // Fallback to standard client defaults if backend still returns empty rows before restart/migration.
+      setEffectiveRules(
+        (['TP_ASSIGN', 'JURNAL_QUIZ'] as const).map((type) => {
+          const { label: _l, shortLabel: _sl, ...ruleFields } = RULE_PRESETS[type];
+          return {
+            activity_type: type,
+            ...ruleFields,
+            is_active: true,
+            source: 'PRESET' as const,
+          };
+        }),
+      );
+    }
+    if (tplLinkRes.ok) {
+      setLinkedTemplate(tplLinkRes.data ?? null);
+    }
+  }, [selectedMkId]);
+
+  useEffect(() => {
+    void loadCourseRuleConfig();
+  }, [loadCourseRuleConfig]);
+
   const loadAuditRuns = useCallback(async () => {
     if (!term || !selectedMkId) {
       setRuns([]);
-      setRules([]);
       setLatestFindings([]);
       return;
     }
-    const [res, rulesRes] = await Promise.all([
-      fetchLmsAuditRuns({
-        term,
-        modul: Number(selectedModul) || undefined,
-        id_mata_kuliah: selectedMkId,
-      }),
-      fetchLmsRules(selectedMkId),
-    ]);
-    if (rulesRes.ok && rulesRes.data) {
-      setRules(rulesRes.data);
-    }
+    const res = await fetchLmsAuditRuns({
+      term,
+      modul: Number(selectedModul) || undefined,
+      id_mata_kuliah: selectedMkId,
+    });
     if (!res.ok || !res.data || res.data.length === 0) {
       setRuns([]);
       setLatestFindings([]);
@@ -373,14 +359,53 @@ export default function LmsAuditClientPage() {
     void loadAuditRuns();
   }, [loadAuditRuns]);
 
+  const activeRules = useMemo(
+    () => effectiveRules.filter((r) => r.is_active !== false),
+    [effectiveRules],
+  );
+
+  const courseRules = useMemo(
+    () => activeRules.filter((r) => r.scope === 'PER_COURSE'),
+    [activeRules],
+  );
+
+  const classRules = useMemo(
+    () => activeRules.filter((r) => r.scope === 'PER_CLASS'),
+    [activeRules],
+  );
+
+  const customRuleCount = useMemo(
+    () =>
+      effectiveRules.filter(
+        (r) => r.source === 'COURSE_OVERRIDE' || r.source === 'OVERRIDE',
+      ).length,
+    [effectiveRules],
+  );
+
+  const courseFindings = useMemo(
+    () => latestFindings.filter((f) => !f.kelas || !f.kelas.trim()),
+    [latestFindings],
+  );
+
+  const sampleActivityTitles = useMemo(() => {
+    const names = new Set<string>();
+    for (const f of latestFindings) {
+      if (typeof f.actual?.name === 'string' && f.actual.name.trim()) {
+        names.add(f.actual.name.trim());
+      }
+    }
+    return [...names].slice(0, 8);
+  }, [latestFindings]);
+
   const mkOptions = useMemo(() => {
-    const map = new Map<string, { id: string; label: string; prodi: string }>();
+    const map = new Map<string, { id: string; nama: string; label: string; prodi: string }>();
     for (const j of jadwalList) {
       if (map.has(j.id_mk)) continue;
       const nama = j.mata_kuliah?.nama_lengkap || 'Mata Kuliah';
       const prodi = j.mata_kuliah?.program_studi || '';
       map.set(j.id_mk, {
         id: j.id_mk,
+        nama,
         label: prodi ? `${nama} (${prodi})` : nama,
         prodi,
       });
@@ -388,24 +413,93 @@ export default function LmsAuditClientPage() {
     return [...map.values()].sort((a, b) => a.label.localeCompare(b.label));
   }, [jadwalList]);
 
-  const selectedMkLabel = useMemo(
-    () => mkOptions.find((m) => m.id === selectedMkId)?.label ?? 'Mata Kuliah',
+  const selectedMk = useMemo(
+    () => mkOptions.find((m) => m.id === selectedMkId) ?? null,
     [mkOptions, selectedMkId],
   );
+
+  const selectedMkLabel = selectedMk?.label ?? 'Mata Kuliah';
 
   const selectedMapping = useMemo(
     () => mappings.find((m) => m.id_mata_kuliah === selectedMkId) ?? null,
     [mappings, selectedMkId],
   );
 
-  const effectiveCourseId = courseIdOverride || (selectedMapping ? String(selectedMapping.lms_course_id) : '');
+  const matchedCourse = useMemo(
+    () => (selectedMk ? matchLmsCourse(lmsCourses, selectedMk, term) : null),
+    [lmsCourses, selectedMk, term],
+  );
+
+  const effectiveCourseId =
+    courseIdOverride ||
+    (selectedMapping ? String(selectedMapping.lms_course_id) : '') ||
+    (matchedCourse ? String(matchedCourse.id) : '');
+
+  const prakCourses = useMemo(
+    () => lmsCourses.filter((c) => c.shortname.toUpperCase().startsWith('PRAK-')),
+    [lmsCourses],
+  );
+
+  const selectedLmsCourse = useMemo(
+    () => prakCourses.find((c) => String(c.id) === effectiveCourseId) ?? null,
+    [prakCourses, effectiveCourseId],
+  );
+
+  const requestExtensionCourses = useCallback(
+    () =>
+      new Promise<LmsEnrolledCourse[]>((resolve, reject) => {
+        const requestId = `lms-courses-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const timer = window.setTimeout(() => {
+          window.removeEventListener('message', onMessage);
+          reject(new Error('Daftar course tidak merespons. Reload ekstensi di chrome://extensions.'));
+        }, 20_000);
+
+        const onMessage = (event: MessageEvent) => {
+          if (event.source !== window || !event.data) return;
+          if (event.data.type !== 'MANAS_LMS_COURSES_RESPONSE' || event.data.requestId !== requestId) return;
+          window.clearTimeout(timer);
+          window.removeEventListener('message', onMessage);
+          if (!event.data.ok) {
+            reject(new Error(event.data.error || 'Gagal mengambil daftar course dari LMS.'));
+            return;
+          }
+          resolve(Array.isArray(event.data.courses) ? event.data.courses : []);
+        };
+
+        window.addEventListener('message', onMessage);
+        window.postMessage(
+          { type: 'MANAS_LMS_COURSES_REQUEST', requestId },
+          window.location.origin,
+        );
+      }),
+    [],
+  );
+
+  const loadExtensionCourses = useCallback(async () => {
+    setLoadingCourses(true);
+    setCoursesError('');
+    try {
+      const list = await requestExtensionCourses();
+      setLmsCourses(list);
+    } catch (err: unknown) {
+      setCoursesError(err instanceof Error ? err.message : 'Gagal memuat daftar course LMS.');
+    } finally {
+      setLoadingCourses(false);
+    }
+  }, [requestExtensionCourses]);
+
+  useEffect(() => {
+    if (dialogOpen && extReady && lmsCourses.length === 0 && !loadingCourses && !coursesError) {
+      void loadExtensionCourses();
+    }
+  }, [dialogOpen, extReady, lmsCourses.length, loadingCourses, coursesError, loadExtensionCourses]);
 
   const modulMonday = useMemo(() => {
     const entry = modulSchedule.find((m) => m.modul === Number(selectedModul));
     return entry?.tanggal_mulai ?? null;
   }, [modulSchedule, selectedModul]);
 
-  const rows = useMemo<ClassScheduleAuditRow[]>(() => {
+  const rows = useMemo<LmsAuditTableRow[]>(() => {
     const modulNum = Number(selectedModul);
     const pgByJadwal = new Map<string, any>();
     for (const pg of penggantiList) {
@@ -416,26 +510,20 @@ export default function LmsAuditClientPage() {
 
     const findingsByKelas = new Map<string, LmsAuditFindingDto[]>();
     for (const f of latestFindings) {
-      const k = normalizeKelasName(f.kelas || '').toUpperCase();
+      if (!f.kelas || !f.kelas.trim()) continue;
+      const k = normalizeKelasName(f.kelas).toUpperCase();
       if (!findingsByKelas.has(k)) findingsByKelas.set(k, []);
       findingsByKelas.get(k)!.push(f);
     }
 
     const hasRun = runs.length > 0;
-    const jurnalRule = rules.find((r) => r.activity_type === 'JURNAL_QUIZ');
-    const jurnalStartOffset = jurnalRule?.open_offset_minutes ?? 10;
-    const jurnalDuration = jurnalRule?.duration_minutes ?? 100;
-    const tpWindow = modulMonday
-      ? `${formatDateShort(addDays(modulMonday, -3))} 18:00 - ${formatDateShort(modulMonday)} 06:00`
-      : 'Jumat 18:00 - Senin 06:00';
+    const byBaseKelas = new Map<string, LmsAuditTableRow>();
 
-    const byBaseKelas = new Map<string, ClassScheduleAuditRow>();
     for (const j of jadwalList.filter((item) => item.id_mk === selectedMkId)) {
       const baseKelas = normalizeKelasName(j.kelas);
       const key = baseKelas.toUpperCase();
       const pg = pgByJadwal.get(String(j.id));
       const existing = byBaseKelas.get(key);
-      // Merge split room rows (e.g. IF-49-09 (1) and IF-49-09 (2)); prefer jadwal_pengganti if present.
       if (existing && (existing.isPengganti || !pg)) {
         continue;
       }
@@ -447,13 +535,19 @@ export default function LmsAuditClientPage() {
         : modulMonday
           ? addDays(modulMonday, DAY_OFFSET[hari] ?? 0)
           : null;
-      const jurnalWindow = `${addMinutesToTime(jam, jurnalStartOffset)} - ${addMinutesToTime(jam, jurnalStartOffset + jurnalDuration)}`;
+
+      const activityWindows: Record<string, string> = {};
+      for (const rule of classRules) {
+        if (rule.anchor_ref === 'CLASS_START') {
+          const endOffset = rule.open_offset_minutes + (rule.duration_minutes ?? 0);
+          activityWindows[rule.activity_type] =
+            `${addMinutesToTime(jam, rule.open_offset_minutes)} - ${addMinutesToTime(jam, endOffset)}`;
+        } else {
+          activityWindows[rule.activity_type] = formatRuleWindowSummary(rule, modulMonday);
+        }
+      }
+
       const classFindings = findingsByKelas.get(key) ?? [];
-      const status: ClassScheduleAuditRow['status'] = !hasRun
-        ? 'PENDING'
-        : classFindings.some((f) => f.severity === 'ERROR' || f.severity === 'WARNING')
-          ? 'HAS_ISSUES'
-          : 'OK';
 
       byBaseKelas.set(key, {
         jadwalId: String(j.id),
@@ -462,15 +556,14 @@ export default function LmsAuditClientPage() {
         jam,
         tanggal,
         isPengganti: Boolean(pg),
-        tpWindow,
-        jurnalWindow,
-        status,
+        activityWindows,
+        status: deriveStatusFromFindings(classFindings, hasRun),
         findings: classFindings,
       });
     }
 
     return [...byBaseKelas.values()].sort((a, b) => a.kelas.localeCompare(b.kelas));
-  }, [jadwalList, penggantiList, selectedMkId, selectedModul, modulMonday, latestFindings, runs.length, rules]);
+  }, [jadwalList, penggantiList, selectedMkId, selectedModul, modulMonday, latestFindings, runs.length, classRules]);
 
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -529,7 +622,11 @@ export default function LmsAuditClientPage() {
       if (extReady) {
         const snapshot = await requestExtensionSnapshot(courseNum, Number(selectedModul));
         if (!selectedMapping || selectedMapping.lms_course_id !== courseNum) {
-          await saveLmsMapping({ id_mata_kuliah: selectedMkId, lms_course_id: courseNum });
+          const mapSaveRes = await saveLmsMapping({ id_mata_kuliah: selectedMkId, lms_course_id: courseNum });
+          if (!mapSaveRes.ok) {
+            toast.error(mapSaveRes.error || 'Gagal menyimpan mapping course LMS.');
+            return;
+          }
         }
         res = await runLmsAuditCheck({
           term,
@@ -574,66 +671,6 @@ export default function LmsAuditClientPage() {
     }
   };
 
-  const handleSelectRuleType = (next: CustomRuleType) => {
-    setRuleType(next);
-    const preset = RULE_DEFAULTS[next];
-    const existing = rules.find((r) => r.activity_type === next);
-    setRuleOpenOffset(String(existing?.open_offset_minutes ?? preset.open_offset_minutes));
-    setRuleDuration(String(existing?.duration_minutes ?? preset.duration_minutes));
-    setRuleOpenDay(String(existing?.open_day_offset ?? preset.open_day_offset));
-    setRuleOpenTime(minutesToTimeInput(existing?.open_offset_minutes ?? preset.open_offset_minutes));
-    setRuleCloseDay(String(existing?.close_day_offset ?? 0));
-    setRuleCloseTime(minutesToTimeInput(existing?.close_offset_minutes ?? 6 * 60));
-    setRuleAttempts(String(existing?.attempts_allowed ?? preset.attempts_allowed));
-  };
-
-  const handleSaveRule = async () => {
-    if (!selectedMkId) return;
-    const preset = RULE_DEFAULTS[ruleType];
-    const attempts = Number(ruleAttempts);
-    if (!Number.isFinite(attempts) || attempts < 1) {
-      toast.error('Jumlah attempt minimal 1.');
-      return;
-    }
-
-    const isDayTime = preset.anchor_ref === 'MODUL_MONDAY';
-    const openOffset = isDayTime ? timeInputToMinutes(ruleOpenTime) : Number(ruleOpenOffset);
-    const duration = Number(ruleDuration);
-    if (!isDayTime && (!Number.isFinite(openOffset) || !Number.isFinite(duration) || duration <= 0)) {
-      toast.error('Isi angka offset dan durasi yang valid.');
-      return;
-    }
-
-    setSavingRule(true);
-    try {
-      const res = await saveLmsRule({
-        id_mata_kuliah: selectedMkId,
-        activity_type: ruleType,
-        modname: preset.modname,
-        scope: preset.scope,
-        title_pattern: preset.title_pattern,
-        anchor_ref: preset.anchor_ref,
-        open_day_offset: isDayTime ? Number(ruleOpenDay) : 0,
-        open_offset_minutes: openOffset,
-        close_day_offset: isDayTime ? Number(ruleCloseDay) : 0,
-        close_offset_minutes: isDayTime ? timeInputToMinutes(ruleCloseTime) : null,
-        duration_minutes: isDayTime ? null : duration,
-        attempts_allowed: attempts,
-        require_group_restriction: preset.require_group_restriction,
-        require_hidden_restriction: true,
-      });
-      if (!res.ok) {
-        toast.error(res.error || 'Gagal menyimpan aturan khusus.');
-        return;
-      }
-      toast.success(`Aturan ${preset.label} disimpan.`);
-      await loadAuditRuns();
-      setRulesOpen(false);
-    } finally {
-      setSavingRule(false);
-    }
-  };
-
   return (
     <div className="container mx-auto max-w-[2000px] 2xl:px-8 space-y-4">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -645,167 +682,25 @@ export default function LmsAuditClientPage() {
             <NavBadgePill badge={getNavBadge('/jadwal/lms-audit')} size="md" />
           </div>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Cek jadwal buka/tutup, grup, dan attempt LMS.
+            Cek jadwal buka/tutup TP, Jurnal, Tes Awal/Akhir, grup, dan attempt LMS.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-start md:justify-end">
-          <Dialog open={rulesOpen} onOpenChange={setRulesOpen}>
-            <DialogTrigger asChild>
-              <Button variant="outline" size="sm" disabled={!selectedMkId}>
-                <Settings2 className="h-4 w-4 mr-2" aria-hidden="true" />
-                Aturan{rules.length > 0 ? ` (${rules.length})` : ''}
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="sm:max-w-[460px] overflow-hidden">
-              <DialogHeader className="min-w-0">
-                <DialogTitle className="truncate">Aturan · {selectedMkLabel}</DialogTitle>
-                <DialogDescription>
-                  Berlaku untuk semua modul mata kuliah ini. Default tetap TP Jumat 18:00 - Senin 06:00 dan Jurnal +10 s.d. +110 mnt (1 attempt).
-                </DialogDescription>
-              </DialogHeader>
-              <div className="min-w-0 space-y-4 py-2">
-                {rules.length > 0 && (
-                  <div className="space-y-1.5">
-                    <Label>Override Aktif</Label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {rules.map((r) => (
-                        <Badge key={r.id} variant="secondary" className="tabular-nums">
-                          {r.activity_type}:{' '}
-                          {r.anchor_ref === 'MODUL_MONDAY'
-                            ? `H${r.open_day_offset >= 0 ? `+${r.open_day_offset}` : r.open_day_offset} ${minutesToTimeInput(r.open_offset_minutes)} - H${r.close_day_offset >= 0 ? `+${r.close_day_offset}` : r.close_day_offset} ${minutesToTimeInput(r.close_offset_minutes ?? 360)}`
-                            : `+${r.open_offset_minutes}m / ${r.duration_minutes ?? '-'}m`}
-                          {' '}/ {r.attempts_allowed ?? '-'}x
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                <div className="space-y-1.5">
-                  <Label htmlFor="rule-activity-type">Jenis Aktivitas</Label>
-                  <Select value={ruleType} onValueChange={(v) => handleSelectRuleType(v as CustomRuleType)}>
-                    <SelectTrigger id="rule-activity-type">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(Object.keys(RULE_DEFAULTS) as CustomRuleType[]).map((key) => (
-                        <SelectItem key={key} value={key}>
-                          {RULE_DEFAULTS[key].label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                {RULE_DEFAULTS[ruleType].anchor_ref === 'MODUL_MONDAY' ? (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="rule-open-day">Hari Buka</Label>
-                        <Select value={ruleOpenDay} onValueChange={setRuleOpenDay}>
-                          <SelectTrigger id="rule-open-day">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {MODUL_DAY_OPTIONS.map((d) => (
-                              <SelectItem key={d.offset} value={String(d.offset)}>
-                                {d.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="rule-open-time">Jam Buka</Label>
-                        <Input
-                          id="rule-open-time"
-                          type="time"
-                          value={ruleOpenTime}
-                          onChange={(e) => setRuleOpenTime(e.target.value)}
-                          className="tabular-nums"
-                        />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="rule-close-day">Hari Tutup</Label>
-                        <Select value={ruleCloseDay} onValueChange={setRuleCloseDay}>
-                          <SelectTrigger id="rule-close-day">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {MODUL_DAY_OPTIONS.map((d) => (
-                              <SelectItem key={d.offset} value={String(d.offset)}>
-                                {d.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="rule-close-time">Jam Tutup</Label>
-                        <Input
-                          id="rule-close-time"
-                          type="time"
-                          value={ruleCloseTime}
-                          onChange={(e) => setRuleCloseTime(e.target.value)}
-                          className="tabular-nums"
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="rule-attempts">Attempt</Label>
-                        <Input
-                          id="rule-attempts"
-                          type="number"
-                          min={1}
-                          value={ruleAttempts}
-                          onChange={(e) => setRuleAttempts(e.target.value)}
-                          className="tabular-nums"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="rule-open-offset">Mulai (+mnt)</Label>
-                      <Input
-                        id="rule-open-offset"
-                        type="number"
-                        value={ruleOpenOffset}
-                        onChange={(e) => setRuleOpenOffset(e.target.value)}
-                        className="tabular-nums"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="rule-duration">Durasi (mnt)</Label>
-                      <Input
-                        id="rule-duration"
-                        type="number"
-                        min={1}
-                        value={ruleDuration}
-                        onChange={(e) => setRuleDuration(e.target.value)}
-                        className="tabular-nums"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="rule-attempts">Attempt</Label>
-                      <Input
-                        id="rule-attempts"
-                        type="number"
-                        min={1}
-                        value={ruleAttempts}
-                        onChange={(e) => setRuleAttempts(e.target.value)}
-                        className="tabular-nums"
-                      />
-                    </div>
-                  </div>
-                )}
-                <Button size="sm" className="w-full" onClick={() => void handleSaveRule()} disabled={savingRule}>
-                  {savingRule ? 'Menyimpan...' : 'Simpan Aturan'}
-                </Button>
-              </div>
-            </DialogContent>
-          </Dialog>
+          {canManageRules && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!selectedMkId}
+              onClick={() => {
+                setSuggestedRuleType(undefined);
+                setRulesOpen(true);
+              }}
+            >
+              <Settings2 className="h-4 w-4 mr-2" aria-hidden="true" />
+              Aturan{customRuleCount > 0 ? ` (${customRuleCount})` : ''}
+            </Button>
+          )}
 
           <Button
             variant="outline"
@@ -821,7 +716,10 @@ export default function LmsAuditClientPage() {
             open={dialogOpen}
             onOpenChange={(open) => {
               setDialogOpen(open);
-              if (!open) setMoodleSession('');
+              if (!open) {
+                setMoodleSession('');
+                setManualCourseMode(false);
+              }
             }}
           >
             <DialogTrigger asChild>
@@ -830,28 +728,68 @@ export default function LmsAuditClientPage() {
                 {auditing ? 'Mengecek LMS...' : 'Jalankan Audit'}
               </Button>
             </DialogTrigger>
-            <DialogContent className="sm:max-w-[460px] overflow-hidden">
+            <DialogContent className="sm:max-w-lg overflow-hidden">
               <DialogHeader className="min-w-0">
                 <DialogTitle>Jalankan Audit Modul {selectedModul}</DialogTitle>
                 <DialogDescription>
                   {extReady
-                    ? 'Ekstensi terdeteksi. Klik Mulai Audit untuk langsung mengecek LMS dari sesi Chrome Anda.'
-                    : 'Cookie hanya dikirim sekali ke PC server lab untuk pengecekan dan tidak disimpan.'}
+                    ? 'Pilih course LMS untuk mulai audit'
+                    : 'Cookie hanya dikirim sekali ke PC server lab dan tidak disimpan.'}
                 </DialogDescription>
               </DialogHeader>
               <div className="min-w-0 space-y-4 py-2">
-                <div className="min-w-0 space-y-1.5">
-                  <Label htmlFor="lms-course-id">Course ID Moodle</Label>
-                  <Input
-                    id="lms-course-id"
-                    value={effectiveCourseId}
-                    onChange={(e) => setCourseIdOverride(e.target.value.replace(/\D/g, ''))}
-                    placeholder="Contoh: 15"
-                    className="font-mono tabular-nums"
-                  />
+                <div className="min-w-0 space-y-2">
+                  <Label htmlFor="lms-course-id">
+                    {extReady && prakCourses.length > 0 && !manualCourseMode
+                      ? 'Course LMS'
+                      : 'Course ID Moodle'}
+                  </Label>
+                  {extReady && prakCourses.length > 0 && !manualCourseMode ? (
+                    <Select
+                      value={selectedLmsCourse ? String(selectedLmsCourse.id) : ''}
+                      onValueChange={(val) => setCourseIdOverride(val)}
+                    >
+                      <SelectTrigger
+                        id="lms-course-id"
+                        aria-label="Pilih course praktikum dari LMS"
+                        className="w-full min-w-0 overflow-hidden *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:flex-1 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate *:data-[slot=select-value]:text-left"
+                      >
+                        <SelectValue placeholder="Pilih course LMS" />
+                      </SelectTrigger>
+                      <SelectContent
+                        position="popper"
+                        align="start"
+                        className="w-[var(--radix-select-trigger-width)] max-h-72"
+                      >
+                        {prakCourses.map((c) => (
+                          <SelectItem key={c.id} value={String(c.id)} className="min-w-0">
+                            <span className="block truncate">{c.fullname}</span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <Input
+                      id="lms-course-id"
+                      value={effectiveCourseId}
+                      onChange={(e) => setCourseIdOverride(e.target.value.replace(/\D/g, ''))}
+                      placeholder={loadingCourses ? 'Memuat daftar course...' : 'Contoh: 15'}
+                      className="tabular-nums"
+                    />
+                  )}
+                  {extReady && selectedLmsCourse && !manualCourseMode && (
+                    <p className="text-xs text-muted-foreground truncate tabular-nums">
+                      Course ID {selectedLmsCourse.id} · {selectedLmsCourse.shortname}
+                    </p>
+                  )}
+                  {extReady && coursesError && (
+                    <p role="alert" className="text-xs text-destructive">
+                      {coursesError}
+                    </p>
+                  )}
                 </div>
                 {!extReady && (
-                  <div className="min-w-0 space-y-1.5">
+                  <div className="min-w-0 space-y-2">
                     <Label htmlFor="lms-moodle-session">MoodleSession Cookie</Label>
                     <Input
                       id="lms-moodle-session"
@@ -860,13 +798,37 @@ export default function LmsAuditClientPage() {
                       value={moodleSession}
                       onChange={(e) => setMoodleSession(e.target.value)}
                       placeholder="Tempel nilai cookie MoodleSession"
-                      className="font-mono"
                     />
+                  </div>
+                )}
+              </div>
+              <DialogFooter className={extReady ? 'sm:justify-between' : undefined}>
+                {extReady && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {prakCourses.length > 0 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setManualCourseMode((v) => !v)}
+                      >
+                        {manualCourseMode ? 'Pilih dari daftar' : 'Input manual'}
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void loadExtensionCourses()}
+                      disabled={loadingCourses}
+                    >
+                      {loadingCourses ? 'Memuat...' : 'Muat ulang'}
+                    </Button>
                   </div>
                 )}
                 <Button
                   size="sm"
-                  className="w-full"
+                  className="w-full sm:w-auto"
                   onClick={() => void handleRunLiveAudit()}
                   disabled={auditing || !effectiveCourseId || (!extReady && !moodleSession.trim())}
                 >
@@ -876,13 +838,12 @@ export default function LmsAuditClientPage() {
                   />
                   {auditing ? 'Mengecek LMS...' : 'Mulai Audit'}
                 </Button>
-              </div>
+              </DialogFooter>
             </DialogContent>
           </Dialog>
         </div>
       </div>
 
-      {/* Filter bar mengikuti pola JadwalPenggantiFilters */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-sm">
           <Search
@@ -933,55 +894,73 @@ export default function LmsAuditClientPage() {
         </div>
       </div>
 
+      <LmsAuditCourseSummary
+        courseRules={courseRules}
+        courseFindings={courseFindings}
+        hasRun={runs.length > 0}
+        modulMonday={modulMonday}
+        canManageRules={canManageRules}
+        onInspectFindings={(title, findings) =>
+          setDetailState({
+            title,
+            subtitle: `Modul ${selectedModul} · ${selectedMkLabel}`,
+            findings,
+          })
+        }
+        onSuggestRule={(type) => {
+          setSuggestedRuleType(type);
+          setRulesOpen(true);
+        }}
+      />
+
       <LmsAuditTable
         data={filteredRows}
+        classRules={classRules}
         loading={loading}
         hasRun={runs.length > 0}
         emptyMessage={
           mkOptions.length === 0
-            ? 'Belum ada jadwal praktikum pada term aktif.'
+            ? auditScope && !auditScope.unrestricted
+              ? 'Belum ada mata kuliah praktikum yang ditugaskan kepada Anda.'
+              : 'Belum ada jadwal praktikum pada term aktif.'
             : 'Tidak ada kelas yang cocok dengan pencarian.'
         }
-        onViewDetail={setDetailRow}
+        onViewDetail={(row) =>
+          setDetailState({
+            title: `Temuan ${row.kelas}`,
+            subtitle: `Modul ${selectedModul} · ${row.hari}, ${row.jam}`,
+            findings: row.findings,
+          })
+        }
       />
 
-      <Dialog open={Boolean(detailRow)} onOpenChange={(open) => !open && setDetailRow(null)}>
-        <DialogContent className="sm:max-w-[600px] max-h-[80vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Temuan {detailRow?.kelas}</DialogTitle>
-            <DialogDescription className="tabular-nums">
-              Modul {selectedModul} · {detailRow?.hari}, {detailRow?.jam}
-            </DialogDescription>
-          </DialogHeader>
-          {detailRow && detailRow.findings.length === 0 ? (
-            <p className="py-4 text-sm text-muted-foreground">
-              Tidak ada temuan pada kelas ini. Tanggal buka/tutup, grup, dan attempt sudah sesuai.
-            </p>
-          ) : (
-            <div className="space-y-2 py-2">
-              {detailRow?.findings.map((f, idx) => (
-                <div
-                  key={f.id ?? `${f.code}-${idx}`}
-                  className="rounded-md border bg-muted/40 p-3 space-y-1"
-                >
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <Badge variant={f.severity === 'ERROR' ? 'destructive' : 'secondary'}>
-                      {f.severity}
-                    </Badge>
-                    <span className="font-mono text-muted-foreground">{f.code}</span>
-                    {f.cmid && (
-                      <span className="font-mono text-muted-foreground tabular-nums">
-                        cmid {f.cmid}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-sm text-foreground">{f.message}</p>
-                </div>
-              ))}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      {canManageRules && (
+        <LmsAuditRuleDialog
+          open={rulesOpen}
+          onOpenChange={setRulesOpen}
+          term={term}
+          selectedMkId={selectedMkId}
+          selectedMkLabel={selectedMkLabel}
+          modul={Number(selectedModul) || 1}
+          extReady={extReady}
+          effectiveRules={effectiveRules}
+          templates={templates}
+          linkedTemplate={linkedTemplate}
+          sampleActivityTitles={sampleActivityTitles}
+          initialRuleType={suggestedRuleType}
+          onSaved={async () => {
+            await Promise.all([loadCourseRuleConfig(), loadAuditRuns()]);
+          }}
+        />
+      )}
+
+      <LmsAuditDetailDialog
+        open={Boolean(detailState)}
+        onOpenChange={(open) => !open && setDetailState(null)}
+        title={detailState?.title ?? ''}
+        subtitle={detailState?.subtitle}
+        findings={detailState?.findings ?? []}
+      />
     </div>
   );
 }

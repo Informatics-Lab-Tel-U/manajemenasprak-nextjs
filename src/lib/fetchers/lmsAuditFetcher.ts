@@ -66,6 +66,18 @@ export type LmsAuditMatrixCellDto = {
   findingCount: number;
 };
 
+export type LmsAuditScopeDto = {
+  unrestricted: boolean;
+  allowedPraktikumIds: string[] | null;
+  allowedMataKuliahIds: string[] | null;
+};
+
+export async function fetchLmsAuditScope(): Promise<ServiceResult<LmsAuditScopeDto>> {
+  return apiFetch<LmsAuditScopeDto>('/api/lms-audit/scope', {
+    cache: 'no-store',
+  });
+}
+
 export async function fetchLmsMappings(term?: string): Promise<ServiceResult<LmsCourseMappingDto[]>> {
   return apiFetch<LmsCourseMappingDto[]>('/api/lms-audit/mappings', {
     params: term ? { term } : undefined,
@@ -85,20 +97,64 @@ export async function saveLmsMapping(payload: {
   });
 }
 
+export type LmsActivityType =
+  | 'TP_ASSIGN'
+  | 'TP_QUIZ'
+  | 'PG_QUIZ'
+  | 'JURNAL_QUIZ'
+  | 'TA_QUIZ'
+  | 'COTS_QUIZ'
+  | 'COTS_INFO';
+
+export type LmsTitleMatchSpec = {
+  mode: 'keywords' | 'regex';
+  keywords?: string[];
+  bilingualModul?: boolean;
+  requireGroup?: boolean;
+  requireGroupPrefix?: boolean;
+  regex?: string;
+};
+
 export type LmsAuditRuleDto = {
-  id: string;
-  id_mata_kuliah: string;
-  activity_type: string;
+  id?: string;
+  id_mata_kuliah?: string;
+  activity_type: LmsActivityType;
   modname: 'quiz' | 'assign';
   scope: 'PER_CLASS' | 'PER_COURSE';
+  title_pattern: string;
+  title_match?: LmsTitleMatchSpec | null;
+  extra_config?: Record<string, unknown> | null;
   anchor_ref: 'CLASS_START' | 'MODUL_MONDAY';
   open_day_offset: number;
   open_offset_minutes: number;
   close_day_offset: number;
   close_offset_minutes: number | null;
   duration_minutes: number | null;
+  restrict_open_offset_minutes?: number | null;
+  restrict_close_offset_minutes?: number | null;
+  time_limit_minutes?: number | null;
   attempts_allowed: number | null;
+  require_password?: boolean;
+  pair_password_with?: string | null;
   require_group_restriction: boolean;
+  require_hidden_restriction?: boolean;
+  is_active?: boolean;
+  source?: 'PRESET' | 'TEMPLATE' | 'COURSE_OVERRIDE' | 'DEFAULT' | 'OVERRIDE';
+  template_key?: string | null;
+};
+
+export type LmsAuditTemplateDto = {
+  id: string;
+  key: string;
+  name: string;
+  description?: string | null;
+  schema_version: number;
+  config: {
+    schemaVersion?: number;
+    match?: { namaIncludes?: string; prodi?: string[] };
+    rules: Record<string, Record<string, unknown>>;
+  };
+  is_system: boolean;
 };
 
 export type LmsRunDetailDto = {
@@ -106,32 +162,135 @@ export type LmsRunDetailDto = {
   findings: LmsAuditFindingDto[];
 };
 
-export async function fetchLmsRules(idMataKuliah?: string): Promise<ServiceResult<LmsAuditRuleDto[]>> {
+export async function fetchLmsRules(
+  idMataKuliah?: string,
+  options?: { effective?: boolean },
+): Promise<ServiceResult<LmsAuditRuleDto[]>> {
   return apiFetch<LmsAuditRuleDto[]>('/api/lms-audit/rules', {
-    params: idMataKuliah ? { id_mata_kuliah: idMataKuliah } : undefined,
+    params: {
+      ...(idMataKuliah ? { id_mata_kuliah: idMataKuliah } : {}),
+      ...(options?.effective ? { effective: '1' } : {}),
+    },
     cache: 'no-store',
   });
 }
 
 export async function saveLmsRule(payload: {
   id_mata_kuliah: string;
-  activity_type: 'TP_ASSIGN' | 'TP_QUIZ' | 'PG_QUIZ' | 'JURNAL_QUIZ' | 'TA_QUIZ' | 'COTS_QUIZ';
+  activity_type: LmsActivityType;
   modname: 'quiz' | 'assign';
   scope: 'PER_CLASS' | 'PER_COURSE';
   title_pattern: string;
+  title_match?: LmsTitleMatchSpec | null;
+  extra_config?: Record<string, unknown> | null;
   anchor_ref: 'CLASS_START' | 'MODUL_MONDAY';
   open_day_offset?: number;
   open_offset_minutes: number;
   close_day_offset?: number;
   close_offset_minutes?: number | null;
   duration_minutes?: number | null;
+  restrict_open_offset_minutes?: number | null;
+  restrict_close_offset_minutes?: number | null;
+  time_limit_minutes?: number | null;
   attempts_allowed?: number | null;
+  require_password?: boolean;
+  pair_password_with?: string | null;
   require_group_restriction?: boolean;
   require_hidden_restriction?: boolean;
+  is_active?: boolean;
 }): Promise<ServiceResult<LmsAuditRuleDto>> {
   return apiFetch<LmsAuditRuleDto>('/api/lms-audit/rules', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteLmsRule(id: string): Promise<ServiceResult<{ deleted: number }>> {
+  return apiFetch<{ deleted: number }>(`/api/lms-audit/rules/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function importLmsRulesJson(payload: {
+  id_mata_kuliah: string;
+  rules: Array<Omit<Parameters<typeof saveLmsRule>[0], 'id_mata_kuliah'>>;
+}): Promise<ServiceResult<LmsAuditRuleDto[]>> {
+  return apiFetch<LmsAuditRuleDto[]>('/api/lms-audit/rules/import-json', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export type LmsInferOutlierDto = {
+  activity_type: string;
+  cmid: number;
+  name: string;
+  kelas: string | null;
+  field: string;
+  expected: number | string | boolean | null;
+  actual: number | string | boolean | null;
+};
+
+export type LmsInferRulesResultDto = {
+  rules: Array<LmsAuditRuleDto & { matchedCount: number; confidence: number }>;
+  outliers: LmsInferOutlierDto[];
+  warnings: string[];
+  unclassified: Array<{ cmid: number; name: string; modname: string }>;
+};
+
+export async function inferLmsRules(payload: {
+  term: string;
+  modul: number;
+  id_mata_kuliah: string;
+  groups: Record<string, string>;
+  activities: Record<string, unknown>[];
+}): Promise<ServiceResult<LmsInferRulesResultDto>> {
+  return apiFetch<LmsInferRulesResultDto>('/api/lms-audit/rules/infer', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchLmsTemplates(): Promise<ServiceResult<LmsAuditTemplateDto[]>> {
+  return apiFetch<LmsAuditTemplateDto[]>('/api/lms-audit/templates', {
+    cache: 'no-store',
+  });
+}
+
+export async function fetchCourseTemplateLink(
+  idMataKuliah: string,
+): Promise<ServiceResult<LmsAuditTemplateDto | null>> {
+  return apiFetch<LmsAuditTemplateDto | null>('/api/lms-audit/template-link', {
+    params: { id_mata_kuliah: idMataKuliah },
+    cache: 'no-store',
+  });
+}
+
+export async function saveCourseTemplateLink(payload: {
+  id_mata_kuliah: string;
+  template_id: string | null;
+}): Promise<ServiceResult<{ linked: boolean; template: LmsAuditTemplateDto | null }>> {
+  return apiFetch<{ linked: boolean; template: LmsAuditTemplateDto | null }>('/api/lms-audit/template-link', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function saveLmsTemplate(payload: {
+  key: string;
+  name: string;
+  description?: string | null;
+  config: LmsAuditTemplateDto['config'];
+}): Promise<ServiceResult<LmsAuditTemplateDto>> {
+  return apiFetch<LmsAuditTemplateDto>('/api/lms-audit/templates', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteLmsTemplate(id: string): Promise<ServiceResult<{ deleted: number }>> {
+  return apiFetch<{ deleted: number }>(`/api/lms-audit/templates/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
   });
 }
 
