@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { Play, RefreshCw, Search, Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -19,9 +20,16 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import LmsAuditCourseSummary from '@/components/jadwal/LmsAuditCourseSummary';
-import LmsAuditDetailDialog from '@/components/jadwal/LmsAuditDetailDialog';
-import LmsAuditRuleDialog from '@/components/jadwal/LmsAuditRuleDialog';
 import LmsAuditTable, { type LmsAuditTableRow } from '@/components/jadwal/LmsAuditTable';
+
+const LmsAuditDetailDialog = dynamic(
+  () => import('@/components/jadwal/LmsAuditDetailDialog'),
+  { ssr: false },
+);
+const LmsAuditRuleDialog = dynamic(
+  () => import('@/components/jadwal/LmsAuditRuleDialog'),
+  { ssr: false },
+);
 import { getNavBadge } from '@/config/navigation';
 import { NavBadgePill } from '@/components/layout/NavBadgePill';
 import { fetchJadwalByTerm, fetchJadwalPenggantiByTerm } from '@/lib/fetchers/jadwalFetcher';
@@ -212,6 +220,19 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
   const [coursesError, setCoursesError] = useState('');
   const [manualCourseMode, setManualCourseMode] = useState(false);
   const [detailState, setDetailState] = useState<DetailModalState | null>(null);
+  const templatesLoadedRef = useRef(false);
+
+  useEffect(() => {
+    if (!canManageRules || !rulesOpen || templatesLoadedRef.current) return;
+    templatesLoadedRef.current = true;
+    void fetchLmsTemplates().then((res) => {
+      if (res.ok && res.data) {
+        setTemplates(res.data);
+      } else {
+        templatesLoadedRef.current = false;
+      }
+    });
+  }, [canManageRules, rulesOpen]);
 
   useEffect(() => {
     const detect = () => {
@@ -241,18 +262,13 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
     if (!term) return;
     setLoading(true);
     try {
-      const [jadwalRes, pgRes, modulRes, mapRes, scopeRes, tplListRes] = await Promise.all([
+      const [jadwalRes, pgRes, modulRes, mapRes, scopeRes] = await Promise.all([
         fetchJadwalByTerm(term),
         fetchJadwalPenggantiByTerm(term),
         fetchModulSchedule(term),
         fetchLmsMappings(term),
         fetchLmsAuditScope(),
-        fetchLmsTemplates(),
       ]);
-
-      if (tplListRes.ok && tplListRes.data) {
-        setTemplates(tplListRes.data);
-      }
 
       const resolvedScope: LmsAuditScopeDto | null =
         scopeRes.ok && scopeRes.data
@@ -934,7 +950,7 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
         }
       />
 
-      {canManageRules && (
+      {canManageRules && rulesOpen && (
         <LmsAuditRuleDialog
           open={rulesOpen}
           onOpenChange={setRulesOpen}
@@ -954,13 +970,15 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
         />
       )}
 
-      <LmsAuditDetailDialog
-        open={Boolean(detailState)}
-        onOpenChange={(open) => !open && setDetailState(null)}
-        title={detailState?.title ?? ''}
-        subtitle={detailState?.subtitle}
-        findings={detailState?.findings ?? []}
-      />
+      {detailState && (
+        <LmsAuditDetailDialog
+          open={Boolean(detailState)}
+          onOpenChange={(open) => !open && setDetailState(null)}
+          title={detailState.title}
+          subtitle={detailState.subtitle}
+          findings={detailState.findings}
+        />
+      )}
     </div>
   );
 }
