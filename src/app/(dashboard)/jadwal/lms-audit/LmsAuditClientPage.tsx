@@ -36,7 +36,7 @@ import { fetchJadwalByTerm, fetchJadwalPenggantiByTerm } from '@/lib/fetchers/ja
 import { fetchModulSchedule, type ModulScheduleEntryDto } from '@/lib/fetchers/modulScheduleFetcher';
 import {
   fetchAndCheckLmsAudit,
-  fetchCourseTemplateLink,
+  fetchCourseTemplateLinks,
   fetchLmsAuditRuns,
   fetchLmsAuditScope,
   fetchLmsMappings,
@@ -51,6 +51,7 @@ import {
   type LmsAuditScopeDto,
   type LmsAuditTemplateDto,
   type LmsCourseMappingDto,
+  type LmsCourseTemplateLinkDto,
 } from '@/lib/fetchers/lmsAuditFetcher';
 import {
   deriveStatusFromFindings,
@@ -200,7 +201,9 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
   const [runs, setRuns] = useState<LmsAuditRunDto[]>([]);
   const [effectiveRules, setEffectiveRules] = useState<LmsAuditRuleDto[]>([]);
   const [templates, setTemplates] = useState<LmsAuditTemplateDto[]>([]);
-  const [linkedTemplate, setLinkedTemplate] = useState<LmsAuditTemplateDto | null>(null);
+  const [linkedTemplates, setLinkedTemplates] = useState<LmsCourseTemplateLinkDto[]>([]);
+  const [defaultTemplateId, setDefaultTemplateId] = useState<string | null>(null);
+  const [selectedAuditTemplateId, setSelectedAuditTemplateId] = useState<string>('');
   const [latestFindings, setLatestFindings] = useState<LmsAuditFindingDto[]>([]);
 
   const [selectedMkId, setSelectedMkId] = useState<string>('');
@@ -221,18 +224,24 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
   const [manualCourseMode, setManualCourseMode] = useState(false);
   const [detailState, setDetailState] = useState<DetailModalState | null>(null);
   const templatesLoadedRef = useRef(false);
+  const initialModulSetForTermRef = useRef<string>('');
+
+  const loadTemplates = useCallback(async () => {
+    const res = await fetchLmsTemplates();
+    if (res.ok && res.data) {
+      setTemplates(res.data);
+      return true;
+    }
+    return false;
+  }, []);
 
   useEffect(() => {
     if (!canManageRules || !rulesOpen || templatesLoadedRef.current) return;
     templatesLoadedRef.current = true;
-    void fetchLmsTemplates().then((res) => {
-      if (res.ok && res.data) {
-        setTemplates(res.data);
-      } else {
-        templatesLoadedRef.current = false;
-      }
+    void loadTemplates().then((ok) => {
+      if (!ok) templatesLoadedRef.current = false;
     });
-  }, [canManageRules, rulesOpen]);
+  }, [canManageRules, rulesOpen, loadTemplates]);
 
   useEffect(() => {
     const detect = () => {
@@ -291,8 +300,11 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
 
       if (modulRes.ok && modulRes.data) {
         setModulSchedule(modulRes.data);
-        const active = determineActiveModul(modulRes.data);
-        setSelectedModul(String(active));
+        if (initialModulSetForTermRef.current !== term) {
+          initialModulSetForTermRef.current = term;
+          const active = determineActiveModul(modulRes.data);
+          setSelectedModul(String(active));
+        }
       }
 
       if (nextJadwal.length > 0) {
@@ -314,12 +326,17 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
   const loadCourseRuleConfig = useCallback(async () => {
     if (!selectedMkId) {
       setEffectiveRules([]);
-      setLinkedTemplate(null);
+      setLinkedTemplates([]);
+      setDefaultTemplateId(null);
+      setSelectedAuditTemplateId('');
       return;
     }
     const [rulesRes, tplLinkRes] = await Promise.all([
-      fetchLmsRules(selectedMkId, { effective: true }),
-      fetchCourseTemplateLink(selectedMkId),
+      fetchLmsRules(selectedMkId, {
+        effective: true,
+        templateId: selectedAuditTemplateId || null,
+      }),
+      fetchCourseTemplateLinks(selectedMkId),
     ]);
     if (rulesRes.ok && rulesRes.data && rulesRes.data.length > 0) {
       setEffectiveRules(rulesRes.data);
@@ -337,10 +354,20 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
         }),
       );
     }
-    if (tplLinkRes.ok) {
-      setLinkedTemplate(tplLinkRes.data ?? null);
+    if (tplLinkRes.ok && tplLinkRes.data) {
+      const nextLinks = tplLinkRes.data.templates ?? [];
+      const nextDefault = tplLinkRes.data.defaultTemplateId ?? null;
+      setLinkedTemplates(nextLinks);
+      setDefaultTemplateId(nextDefault);
+      setSelectedAuditTemplateId((prev) =>
+        prev && nextLinks.some((l) => l.template_id === prev) ? prev : (nextDefault ?? ''),
+      );
+    } else {
+      setLinkedTemplates([]);
+      setDefaultTemplateId(null);
+      setSelectedAuditTemplateId('');
     }
-  }, [selectedMkId]);
+  }, [selectedMkId, selectedAuditTemplateId]);
 
   useEffect(() => {
     void loadCourseRuleConfig();
@@ -648,6 +675,7 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
           term,
           modul: Number(selectedModul),
           id_mata_kuliah: selectedMkId,
+          template_id: selectedAuditTemplateId || null,
           source_mode: 'API_ANYTHING',
           sectionExists: snapshot.sectionExists,
           groups: snapshot.groups,
@@ -663,6 +691,7 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
           term,
           modul: Number(selectedModul),
           id_mata_kuliah: selectedMkId,
+          template_id: selectedAuditTemplateId || null,
           courseId: courseNum,
           moodleSession: cookieVal,
         });
@@ -804,6 +833,37 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
                     </p>
                   )}
                 </div>
+                <div className="min-w-0 space-y-2">
+                  <Label htmlFor="lms-audit-template">Preset Audit</Label>
+                  {linkedTemplates.length > 0 ? (
+                    <Select
+                      value={selectedAuditTemplateId || '__GLOBAL__'}
+                      onValueChange={(val) =>
+                        setSelectedAuditTemplateId(val === '__GLOBAL__' ? '' : val)
+                      }
+                    >
+                      <SelectTrigger id="lms-audit-template" className="w-full min-w-0">
+                        <SelectValue placeholder="Pilih preset" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {linkedTemplates.map((link) => (
+                          <SelectItem key={link.template_id} value={link.template_id}>
+                            {link.template.name}
+                            {link.is_default ? ' (Default)' : ''}
+                          </SelectItem>
+                        ))}
+                        <SelectItem value="__GLOBAL__">Standar Global</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <div
+                      id="lms-audit-template"
+                      className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm text-muted-foreground"
+                    >
+                      Standar Global
+                    </div>
+                  )}
+                </div>
                 {!extReady && (
                   <div className="min-w-0 space-y-2">
                     <Label htmlFor="lms-moodle-session">MoodleSession Cookie</Label>
@@ -870,6 +930,7 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Cari kelas, hari, atau jam..."
+            aria-label="Cari kelas, hari, atau jam"
             className="pl-8"
           />
         </div>
@@ -880,6 +941,7 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
             onValueChange={(value) => {
               setSelectedMkId(value);
               setCourseIdOverride('');
+              setSelectedAuditTemplateId('');
             }}
             disabled={mkOptions.length === 0}
           >
@@ -961,11 +1023,15 @@ export default function LmsAuditClientPage({ userRole }: { userRole: Role }) {
           extReady={extReady}
           effectiveRules={effectiveRules}
           templates={templates}
-          linkedTemplate={linkedTemplate}
+          linkedTemplates={linkedTemplates}
+          defaultTemplateId={defaultTemplateId}
           sampleActivityTitles={sampleActivityTitles}
           initialRuleType={suggestedRuleType}
           onSaved={async () => {
             await Promise.all([loadCourseRuleConfig(), loadAuditRuns()]);
+          }}
+          onTemplatesChanged={async () => {
+            await loadTemplates();
           }}
         />
       )}

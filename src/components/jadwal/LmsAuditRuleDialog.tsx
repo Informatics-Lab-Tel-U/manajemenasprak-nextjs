@@ -22,14 +22,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import RuleJsonPanel from '@/components/jadwal/rules/RuleJsonPanel';
 import type { JsonValue } from '@/components/jadwal/rules/JsonTreeEditor';
 import RulePatternBuilder from '@/components/jadwal/rules/RulePatternBuilder';
-import RuleTemplatePicker from '@/components/jadwal/rules/RuleTemplatePicker';
+import RuleTemplatePicker, {
+  buildConfigRulesFromList,
+} from '@/components/jadwal/rules/RuleTemplatePicker';
 import {
   deleteLmsRule,
-  importLmsRulesJson,
   inferLmsRules,
-  saveLmsRule,
+  saveLmsTemplate,
+  type LmsActivityType,
   type LmsAuditRuleDto,
   type LmsAuditTemplateDto,
+  type LmsCourseTemplateLinkDto,
   type LmsInferOutlierDto,
   type LmsTitleMatchSpec,
 } from '@/lib/fetchers/lmsAuditFetcher';
@@ -53,20 +56,57 @@ interface LmsAuditRuleDialogProps {
   extReady: boolean;
   effectiveRules: LmsAuditRuleDto[];
   templates: LmsAuditTemplateDto[];
-  linkedTemplate: LmsAuditTemplateDto | null;
+  linkedTemplates: LmsCourseTemplateLinkDto[];
+  defaultTemplateId: string | null;
   sampleActivityTitles: string[];
   initialRuleType?: EditableRuleType;
   onSaved: () => Promise<void>;
+  onTemplatesChanged: () => Promise<void>;
 }
 
-function sourceBadgeLabel(source?: LmsAuditRuleDto['source']): { label: string; variant: 'default' | 'secondary' | 'outline' } {
-  if (source === 'COURSE_OVERRIDE' || source === 'OVERRIDE') {
-    return { label: 'Custom', variant: 'default' };
+function buildRulesFromTemplate(template: LmsAuditTemplateDto): LmsAuditRuleDto[] {
+  const entries = Object.entries(template.config?.rules ?? {});
+  const result: LmsAuditRuleDto[] = [];
+  for (const [typeKey, patch] of entries) {
+    if (!patch || typeof patch !== 'object') continue;
+    const base =
+      typeKey in RULE_PRESETS
+        ? RULE_PRESETS[typeKey as EditableRuleType]
+        : null;
+    const cleanPatch = { ...patch } as Record<string, unknown>;
+    delete cleanPatch.id;
+    delete cleanPatch.id_mata_kuliah;
+    delete cleanPatch.source;
+    delete cleanPatch.template_key;
+    delete cleanPatch.created_at;
+    delete cleanPatch.updated_at;
+    delete cleanPatch.label;
+    delete cleanPatch.shortLabel;
+    result.push({
+      ...(base
+        ? {
+            modname: base.modname,
+            scope: base.scope,
+            anchor_ref: base.anchor_ref,
+            title_pattern: base.title_pattern,
+            open_day_offset: base.open_day_offset,
+            open_offset_minutes: base.open_offset_minutes,
+            close_day_offset: base.close_day_offset,
+            close_offset_minutes: base.close_offset_minutes,
+            duration_minutes: base.duration_minutes,
+            attempts_allowed: base.attempts_allowed,
+            require_group_restriction: base.require_group_restriction,
+            require_password: base.require_password,
+            is_active: true,
+          }
+        : {}),
+      ...cleanPatch,
+      activity_type: typeKey as LmsActivityType,
+      source: 'TEMPLATE',
+      template_key: template.key,
+    } as LmsAuditRuleDto);
   }
-  if (source === 'TEMPLATE') {
-    return { label: 'Template', variant: 'outline' };
-  }
-  return { label: 'Default', variant: 'secondary' };
+  return result;
 }
 
 function defaultTitleMatchForType(type: EditableRuleType, pattern: string): LmsTitleMatchSpec {
@@ -119,10 +159,12 @@ export default function LmsAuditRuleDialog({
   extReady,
   effectiveRules,
   templates,
-  linkedTemplate,
+  linkedTemplates,
+  defaultTemplateId,
   sampleActivityTitles,
   initialRuleType,
   onSaved,
+  onTemplatesChanged,
 }: LmsAuditRuleDialogProps) {
   const [activeTab, setActiveTab] = useState<'aturan' | 'json'>('aturan');
   const [ruleType, setRuleType] = useState<EditableRuleType>(initialRuleType ?? 'JURNAL_QUIZ');
@@ -143,21 +185,54 @@ export default function LmsAuditRuleDialog({
   const [requireGroup, setRequireGroup] = useState(true);
   const [showPattern, setShowPattern] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [clearingOverrides, setClearingOverrides] = useState(false);
+  const [deletingActivityType, setDeletingActivityType] = useState<string | null>(null);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
+
+  const activeTemplate = useMemo(() => {
+    if (selectedTemplateId) {
+      const found = templates.find((t) => t.id === selectedTemplateId);
+      if (found) return found;
+    }
+    if (defaultTemplateId) {
+      const def = templates.find((t) => t.id === defaultTemplateId);
+      if (def) return def;
+    }
+    return templates[0] ?? null;
+  }, [selectedTemplateId, defaultTemplateId, templates]);
+
+  const isSystemPreset = Boolean(activeTemplate?.is_system);
+
+  const displayedRules = useMemo(() => {
+    if (activeTemplate) {
+      return buildRulesFromTemplate(activeTemplate);
+    }
+    return effectiveRules;
+  }, [activeTemplate, effectiveRules]);
+
+  const legacyOverrides = useMemo(
+    () =>
+      effectiveRules.filter(
+        (r) => (r.source === 'COURSE_OVERRIDE' || r.source === 'OVERRIDE') && Boolean(r.id),
+      ),
+    [effectiveRules],
+  );
 
   const initialJsonArray = useMemo(
     () =>
-      effectiveRules.map((rule) => {
+      displayedRules.map((rule) => {
         const clean = { ...rule } as Record<string, unknown>;
         delete clean.id;
         delete clean.id_mata_kuliah;
         delete clean.source;
         delete clean.template_key;
+        delete clean.created_at;
+        delete clean.updated_at;
         delete clean.label;
         delete clean.shortLabel;
         return clean;
       }) as unknown as JsonValue,
-    [effectiveRules],
+    [displayedRules],
   );
   const initialJsonText = useMemo(
     () => JSON.stringify({ rules: initialJsonArray }, null, 2),
@@ -216,6 +291,10 @@ export default function LmsAuditRuleDialog({
     });
 
   const handleInferFromSection = async () => {
+    if (isSystemPreset) {
+      toast.error('Preset bawaan tidak bisa diubah. Klik + Buat terlebih dahulu.');
+      return;
+    }
     if (!extReady) {
       toast.error('Pasang dan reload ekstensi Chrome LMS Audit terlebih dahulu.');
       return;
@@ -265,6 +344,7 @@ export default function LmsAuditRuleDialog({
   useEffect(() => {
     setSectionUrl('');
     setInferOutliers([]);
+    setSelectedTemplateId(null);
   }, [selectedMkId, open]);
 
   const handleJsonTreeChange = (next: JsonValue) => {
@@ -308,7 +388,14 @@ export default function LmsAuditRuleDialog({
   };
 
   const handleJsonImport = async () => {
-    if (!selectedMkId) return;
+    if (!activeTemplate) {
+      toast.error('Buat atau pilih preset terlebih dahulu.');
+      return;
+    }
+    if (activeTemplate.is_system) {
+      toast.error('Preset bawaan tidak bisa diubah langsung. Klik + Buat untuk menduplikasi.');
+      return;
+    }
     let parsed: { rules?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>;
     try {
       parsed = JSON.parse(jsonRawDraft);
@@ -323,25 +410,33 @@ export default function LmsAuditRuleDialog({
     }
     setImportingJson(true);
     try {
-      const res = await importLmsRulesJson({
-        id_mata_kuliah: selectedMkId,
-        rules: rulesArray as Parameters<typeof importLmsRulesJson>[0]['rules'],
+      const nextRulesMap = buildConfigRulesFromList(rulesArray as unknown as LmsAuditRuleDto[]);
+      const res = await saveLmsTemplate({
+        id: activeTemplate.id,
+        key: activeTemplate.key,
+        name: activeTemplate.name,
+        description: activeTemplate.description ?? null,
+        config: {
+          ...activeTemplate.config,
+          schemaVersion: activeTemplate.config?.schemaVersion ?? 1,
+          rules: nextRulesMap,
+        },
       });
       if (!res.ok) {
-        toast.error(res.error || 'Gagal menyimpan aturan JSON');
+        toast.error(res.error || 'Gagal menyimpan JSON ke preset.');
         return;
       }
-      toast.success(`${rulesArray.length} aturan disimpan`);
-      await onSaved();
+      toast.success(`Aturan JSON disimpan ke preset "${activeTemplate.name}".`);
+      await Promise.all([onTemplatesChanged(), onSaved()]);
     } finally {
       setImportingJson(false);
     }
   };
 
-  const loadFormForType = (nextType: EditableRuleType) => {
+  const loadFormForType = (nextType: EditableRuleType, rulesSource = displayedRules) => {
     setRuleType(nextType);
     const preset = RULE_PRESETS[nextType];
-    const existing = effectiveRules.find((r) => r.activity_type === nextType);
+    const existing = rulesSource.find((r) => r.activity_type === nextType);
     const nextPattern = existing?.title_pattern ?? preset.title_pattern;
     setIsActive(existing?.is_active !== false);
     setOpenOffset(String(existing?.open_offset_minutes ?? preset.open_offset_minutes));
@@ -360,13 +455,20 @@ export default function LmsAuditRuleDialog({
 
   useEffect(() => {
     if (open) {
-      loadFormForType(initialRuleType ?? ruleType);
+      loadFormForType(initialRuleType ?? ruleType, displayedRules);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialRuleType]);
+  }, [open, initialRuleType, activeTemplate?.id]);
 
   const handleSave = async () => {
-    if (!selectedMkId) return;
+    if (!activeTemplate) {
+      toast.error('Buat atau pilih preset terlebih dahulu.');
+      return;
+    }
+    if (activeTemplate.is_system) {
+      toast.error('Preset bawaan tidak bisa diubah langsung. Klik + Buat untuk menduplikasi.');
+      return;
+    }
     const preset = RULE_PRESETS[ruleType];
     const attemptsNum = Number(attempts);
     if (!Number.isFinite(attemptsNum) || attemptsNum < 1) {
@@ -393,53 +495,102 @@ export default function LmsAuditRuleDialog({
       return;
     }
 
+    const existingRule = (activeTemplate.config?.rules?.[ruleType] ?? {}) as Record<string, unknown>;
+    const nextRule: Record<string, unknown> = {
+      ...existingRule,
+      activity_type: ruleType,
+      modname: existingRule.modname ?? preset.modname,
+      scope: existingRule.scope ?? preset.scope,
+      title_pattern: titlePattern.trim(),
+      title_match: titleMatch,
+      anchor_ref: existingRule.anchor_ref ?? preset.anchor_ref,
+      open_day_offset: isDayTime ? Number(openDay) : 0,
+      open_offset_minutes: openMins,
+      close_day_offset: isDayTime ? Number(closeDay) : 0,
+      close_offset_minutes: isDayTime ? timeInputToMinutes(closeTime) : null,
+      duration_minutes: isDayTime ? null : durationNum,
+      time_limit_minutes: timeLimitNum,
+      attempts_allowed: attemptsNum,
+      require_password: requirePassword,
+      require_group_restriction: requireGroup,
+      require_hidden_restriction:
+        typeof existingRule.require_hidden_restriction === 'boolean'
+          ? existingRule.require_hidden_restriction
+          : true,
+      is_active: isActive,
+    };
+
     setSaving(true);
     try {
-      const res = await saveLmsRule({
-        id_mata_kuliah: selectedMkId,
-        activity_type: ruleType,
-        modname: preset.modname,
-        scope: preset.scope,
-        title_pattern: titlePattern.trim(),
-        title_match: titleMatch,
-        anchor_ref: preset.anchor_ref,
-        open_day_offset: isDayTime ? Number(openDay) : 0,
-        open_offset_minutes: openMins,
-        close_day_offset: isDayTime ? Number(closeDay) : 0,
-        close_offset_minutes: isDayTime ? timeInputToMinutes(closeTime) : null,
-        duration_minutes: isDayTime ? null : durationNum,
-        time_limit_minutes: timeLimitNum,
-        attempts_allowed: attemptsNum,
-        require_password: requirePassword,
-        require_group_restriction: requireGroup,
-        require_hidden_restriction: true,
-        is_active: isActive,
+      const nextRulesMap = {
+        ...(activeTemplate.config?.rules ?? {}),
+        [ruleType]: nextRule,
+      };
+      const res = await saveLmsTemplate({
+        id: activeTemplate.id,
+        key: activeTemplate.key,
+        name: activeTemplate.name,
+        description: activeTemplate.description ?? null,
+        config: {
+          ...activeTemplate.config,
+          schemaVersion: activeTemplate.config?.schemaVersion ?? 1,
+          rules: nextRulesMap,
+        },
       });
       if (!res.ok) {
-        toast.error(res.error || 'Gagal menyimpan aturan.');
+        toast.error(res.error || 'Gagal menyimpan aturan ke preset.');
         return;
       }
-      toast.success(`Aturan ${preset.shortLabel} disimpan.`);
-      await onSaved();
-      onOpenChange(false);
+      toast.success(`${preset.shortLabel} disimpan ke preset "${activeTemplate.name}".`);
+      await Promise.all([onTemplatesChanged(), onSaved()]);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDeleteOverride = async (rule: LmsAuditRuleDto) => {
-    if (!rule.id) return;
-    setDeletingId(rule.id);
+  const handleDeleteRuleFromPreset = async (rule: LmsAuditRuleDto) => {
+    if (!activeTemplate || activeTemplate.is_system) return;
+    setDeletingActivityType(rule.activity_type);
     try {
-      const res = await deleteLmsRule(rule.id);
+      const nextRulesMap = { ...(activeTemplate.config?.rules ?? {}) };
+      delete nextRulesMap[rule.activity_type];
+      const res = await saveLmsTemplate({
+        id: activeTemplate.id,
+        key: activeTemplate.key,
+        name: activeTemplate.name,
+        description: activeTemplate.description ?? null,
+        config: {
+          ...activeTemplate.config,
+          schemaVersion: activeTemplate.config?.schemaVersion ?? 1,
+          rules: nextRulesMap,
+        },
+      });
       if (!res.ok) {
-        toast.error(res.error || 'Gagal menghapus override.');
+        toast.error(res.error || 'Gagal menghapus aturan dari preset.');
         return;
       }
-      toast.success(`Override ${getActivityShortLabel(rule.activity_type)} dihapus.`);
+      toast.success(`${getActivityShortLabel(rule.activity_type)} dihapus dari preset "${activeTemplate.name}".`);
+      await Promise.all([onTemplatesChanged(), onSaved()]);
+    } finally {
+      setDeletingActivityType(null);
+    }
+  };
+
+  const handleClearLegacyOverrides = async () => {
+    if (legacyOverrides.length === 0) return;
+    setClearingOverrides(true);
+    try {
+      const results = await Promise.all(
+        legacyOverrides.map((r) => (r.id ? deleteLmsRule(r.id) : Promise.resolve({ ok: true }))),
+      );
+      if (results.some((r) => !r.ok)) {
+        toast.error('Sebagian override gagal dihapus.');
+      } else {
+        toast.success('Override custom lama dihapus. Audit sekarang murni mengikuti preset.');
+      }
       await onSaved();
     } finally {
-      setDeletingId(null);
+      setClearingOverrides(false);
     }
   };
 
@@ -449,9 +600,9 @@ export default function LmsAuditRuleDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[92dvh] w-[96vw] max-w-[96vw] flex-col gap-0 overflow-hidden p-0 sm:max-w-[96vw] lg:max-w-[1280px]">
         <DialogHeader className="min-w-0 shrink-0 border-b px-6 py-4 pr-12">
-          <DialogTitle className="truncate text-lg font-medium">Aturan · {selectedMkLabel}</DialogTitle>
-          <DialogDescription className="text-sm text-muted-foreground">
-            Sesuaikan aturan audit untuk mata kuliah ini
+          <DialogTitle className="truncate text-lg font-medium">Aturan - {selectedMkLabel}</DialogTitle>
+          <DialogDescription className="sr-only">
+            Aturan audit untuk {selectedMkLabel}
           </DialogDescription>
         </DialogHeader>
 
@@ -461,10 +612,20 @@ export default function LmsAuditRuleDialog({
           className="flex min-h-0 flex-1 flex-col"
         >
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-6 pt-4">
-            <TabsList className="grid w-full max-w-[240px] grid-cols-2">
-              <TabsTrigger value="aturan">Aturan</TabsTrigger>
-              <TabsTrigger value="json">JSON</TabsTrigger>
-            </TabsList>
+            <div className="flex flex-wrap items-center gap-3">
+              <TabsList className="grid w-full max-w-[240px] grid-cols-2">
+                <TabsTrigger value="aturan">Aturan</TabsTrigger>
+                <TabsTrigger value="json">JSON</TabsTrigger>
+              </TabsList>
+              {activeTemplate && (
+                <div className="flex items-center gap-2 text-sm">
+                  <span className="text-muted-foreground">Mengedit:</span>
+                  <Badge variant={isSystemPreset ? 'outline' : 'secondary'} className="font-medium">
+                    {activeTemplate.name}
+                  </Badge>
+                </div>
+              )}
+            </div>
 
             {activeTab === 'json' && (
               <div className="flex items-center gap-2">
@@ -479,33 +640,73 @@ export default function LmsAuditRuleDialog({
                 <Button
                   type="button"
                   size="sm"
-                  disabled={importingJson || Boolean(jsonParseError)}
+                  disabled={importingJson || Boolean(jsonParseError) || !activeTemplate || isSystemPreset}
                   onClick={() => void handleJsonImport()}
                 >
                   <Save className="mr-2 h-4 w-4" aria-hidden="true" />
-                  {importingJson ? 'Menyimpan...' : 'Simpan aturan'}
+                  {importingJson ? 'Menyimpan...' : 'Simpan ke preset'}
                 </Button>
               </div>
             )}
           </div>
 
           <TabsContent value="aturan" className="mt-0 min-h-0 flex-1 overflow-y-auto px-6 py-6">
-            <div className="mx-auto max-w-3xl space-y-8">
+            <div
+              className={`grid gap-8 ${
+                templates.length > 0
+                  ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]'
+                  : 'mx-auto max-w-3xl'
+              }`}
+            >
             {templates.length > 0 && (
               <RuleTemplatePicker
                 selectedMkId={selectedMkId}
                 templates={templates}
-                linkedTemplate={linkedTemplate}
+                linkedTemplates={linkedTemplates}
+                defaultTemplateId={defaultTemplateId}
+                activeTemplateId={activeTemplate?.id ?? null}
+                sourceRulesForCreate={displayedRules}
+                onSelectTemplate={(id) => setSelectedTemplateId(id)}
                 onChanged={onSaved}
+                onTemplatesChanged={onTemplatesChanged}
               />
             )}
 
+            <div className="space-y-6">
+            {legacyOverrides.length > 0 && (
+              <Alert>
+                <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                <AlertTitle>{legacyOverrides.length} override lama</AlertTitle>
+                <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                  <span>Menimpa preset saat audit.</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={clearingOverrides}
+                    onClick={() => void handleClearLegacyOverrides()}
+                  >
+                    {clearingOverrides ? 'Menghapus...' : 'Hapus'}
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            )}
+
+            {isSystemPreset && activeTemplate && (
+              <p className="text-xs text-muted-foreground">
+                Preset bawaan (baca saja).
+              </p>
+            )}
+
             <div className="space-y-3">
-              <Label className="text-sm font-medium">Aturan aktif</Label>
+              <div className="space-y-0.5">
+                <Label className="text-sm font-medium">
+                  {activeTemplate ? `Isi preset - ${activeTemplate.name}` : 'Aturan'}
+                </Label>
+              </div>
               <div className="space-y-2">
-                {effectiveRules.map((r) => {
-                  const badge = sourceBadgeLabel(r.source);
-                  const canDelete = (r.source === 'COURSE_OVERRIDE' || r.source === 'OVERRIDE') && Boolean(r.id);
+                {displayedRules.map((r) => {
+                  const canDelete = !isSystemPreset && Boolean(activeTemplate);
                   const isSelected = r.activity_type === ruleType;
                   return (
                     <div
@@ -527,9 +728,6 @@ export default function LmsAuditRuleDialog({
                           <span className="text-sm font-medium text-foreground">
                             {getActivityShortLabel(r.activity_type)}
                           </span>
-                          <Badge variant={badge.variant} className="text-xs font-normal">
-                            {badge.label}
-                          </Badge>
                           {r.is_active === false && (
                             <Badge variant="outline" className="text-xs font-normal text-muted-foreground">
                               Nonaktif
@@ -537,7 +735,7 @@ export default function LmsAuditRuleDialog({
                           )}
                         </div>
                         <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-                          {formatRuleWindowSummary(r)} · {r.attempts_allowed ?? '-'} attempt
+                          {formatRuleWindowSummary(r)} - {r.attempts_allowed ?? '-'} attempt
                         </p>
                       </button>
                       {canDelete && (
@@ -545,9 +743,9 @@ export default function LmsAuditRuleDialog({
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-                          aria-label={`Hapus override ${getActivityShortLabel(r.activity_type)}`}
-                          disabled={deletingId === r.id}
-                          onClick={() => void handleDeleteOverride(r)}
+                          aria-label={`Hapus ${getActivityShortLabel(r.activity_type)} dari preset`}
+                          disabled={deletingActivityType === r.activity_type}
+                          onClick={() => void handleDeleteRuleFromPreset(r)}
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </Button>
@@ -555,6 +753,11 @@ export default function LmsAuditRuleDialog({
                     </div>
                   );
                 })}
+                {displayedRules.length === 0 && (
+                  <p className="rounded-lg border border-dashed px-4 py-6 text-center text-xs text-muted-foreground">
+                    Belum ada aktivitas.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -762,9 +965,15 @@ export default function LmsAuditRuleDialog({
               </div>
             )}
 
-            <Button size="sm" className="w-full sm:w-auto" onClick={() => void handleSave()} disabled={saving}>
+            <Button
+              size="sm"
+              className="w-full sm:w-auto"
+              onClick={() => void handleSave()}
+              disabled={saving || !activeTemplate || isSystemPreset}
+            >
               {saving ? 'Menyimpan...' : `Simpan ${preset.shortLabel}`}
             </Button>
+            </div>
             </div>
             </div>
           </TabsContent>

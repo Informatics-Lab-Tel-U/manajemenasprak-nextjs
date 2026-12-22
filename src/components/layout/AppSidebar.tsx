@@ -38,6 +38,54 @@ type AppSidebarProps = React.ComponentProps<typeof Sidebar> & {
   };
 };
 
+type NavMatchCandidate = {
+  href: string;
+  basePath: string;
+  query?: string;
+  parentLabel?: string;
+};
+
+function matchesQuery(query: string, searchParams: ReturnType<typeof useSearchParams>): boolean {
+  if (!searchParams) return false;
+  const required = new URLSearchParams(query);
+  for (const [key, value] of required.entries()) {
+    if (searchParams.get(key) !== value) return false;
+  }
+  return true;
+}
+
+function resolveActiveNav(
+  candidates: NavMatchCandidate[],
+  pathname: string,
+  searchParams: ReturnType<typeof useSearchParams>
+): { activeHref: string | null; activeParent: string | null } {
+  const exactMatches = candidates.filter((c) => c.basePath === pathname);
+
+  if (exactMatches.length > 0) {
+    const queryMatch = exactMatches.find((c) => c.query && matchesQuery(c.query, searchParams));
+    if (queryMatch) {
+      return { activeHref: queryMatch.href, activeParent: queryMatch.parentLabel ?? null };
+    }
+
+    const plainMatch = exactMatches.find((c) => !c.query);
+    if (plainMatch) {
+      return { activeHref: plainMatch.href, activeParent: plainMatch.parentLabel ?? null };
+    }
+
+    return { activeHref: null, activeParent: exactMatches[0].parentLabel ?? null };
+  }
+
+  const prefixMatch = candidates
+    .filter((c) => c.basePath !== '/' && pathname.startsWith(c.basePath + '/'))
+    .sort((a, b) => b.basePath.length - a.basePath.length)[0];
+
+  if (prefixMatch) {
+    return { activeHref: prefixMatch.href, activeParent: prefixMatch.parentLabel ?? null };
+  }
+
+  return { activeHref: null, activeParent: null };
+}
+
 export function AppSidebar({ user, ...props }: AppSidebarProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -51,6 +99,24 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
     });
     return { ...group, items: visibleItems };
   }).filter((group) => group.items.length > 0);
+
+  const candidates: NavMatchCandidate[] = [];
+  for (const group of visibleNavGroups) {
+    for (const item of group.items) {
+      if ('items' in item) {
+        for (const sub of item.items) {
+          if (!hasAccess(user.role, sub.href)) continue;
+          const [basePath, query] = sub.href.split('?');
+          candidates.push({ href: sub.href, basePath, query, parentLabel: item.label });
+        }
+      } else {
+        const [basePath, query] = item.href.split('?');
+        candidates.push({ href: item.href, basePath, query });
+      }
+    }
+  }
+
+  const { activeHref, activeParent } = resolveActiveNav(candidates, pathname, searchParams);
 
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -92,9 +158,7 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
                   const Icon = item.icon;
 
                   if ('items' in item) {
-                    const isActive = item.items.some((sub) =>
-                      pathname.startsWith(sub.href.split('?')[0])
-                    );
+                    const isActive = activeParent === item.label;
                     const visibleSubItems = item.items.filter((sub) =>
                       hasAccess(user.role, sub.href)
                     );
@@ -123,27 +187,7 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
                           <CollapsibleContent>
                             <SidebarMenuSub>
                               {visibleSubItems.map((subItem) => {
-                                const [basePath, query] = subItem.href.split('?');
-
-                                const isBaseActive = pathname === basePath;
-                                const isPrefixActive = pathname.startsWith(basePath + '/');
-                                const queryMatches =
-                                  !query || searchParams?.toString().includes(query);
-
-                                const hasMoreSpecificMatch =
-                                  (isBaseActive || isPrefixActive) &&
-                                  visibleSubItems.some((other) => {
-                                    const [otherPath] = other.href.split('?');
-                                    return (
-                                      otherPath.length > basePath.length &&
-                                      pathname.startsWith(otherPath)
-                                    );
-                                  });
-
-                                const isSubActive =
-                                  (isBaseActive || isPrefixActive) &&
-                                  queryMatches &&
-                                  !hasMoreSpecificMatch;
+                                const isSubActive = activeHref === subItem.href;
 
                                 return (
                                   <SidebarMenuSubItem key={subItem.href}>
@@ -170,7 +214,7 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
                     <SidebarMenuItem key={item.href}>
                       <SidebarMenuButton
                         asChild
-                        isActive={pathname === item.href || pathname.startsWith(item.href + '/')}
+                        isActive={activeHref === item.href}
                         tooltip={item.label}
                       >
                         <Link prefetch={false} href={item.href} className="flex items-center w-full">

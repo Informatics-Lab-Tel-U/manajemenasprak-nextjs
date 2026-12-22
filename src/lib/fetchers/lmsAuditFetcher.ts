@@ -162,14 +162,27 @@ export type LmsRunDetailDto = {
   findings: LmsAuditFindingDto[];
 };
 
+export type LmsCourseTemplateLinkDto = {
+  template_id: string;
+  is_default: boolean;
+  template: LmsAuditTemplateDto;
+};
+
+export type LmsCourseTemplateLinksResultDto = {
+  templates: LmsCourseTemplateLinkDto[];
+  defaultTemplateId: string | null;
+  template: LmsAuditTemplateDto | null;
+};
+
 export async function fetchLmsRules(
   idMataKuliah?: string,
-  options?: { effective?: boolean },
+  options?: { effective?: boolean; templateId?: string | null },
 ): Promise<ServiceResult<LmsAuditRuleDto[]>> {
   return apiFetch<LmsAuditRuleDto[]>('/api/lms-audit/rules', {
     params: {
       ...(idMataKuliah ? { id_mata_kuliah: idMataKuliah } : {}),
       ...(options?.effective ? { effective: '1' } : {}),
+      ...(options?.templateId ? { template_id: options.templateId } : {}),
     },
     cache: 'no-store',
   });
@@ -257,26 +270,31 @@ export async function fetchLmsTemplates(): Promise<ServiceResult<LmsAuditTemplat
   });
 }
 
-export async function fetchCourseTemplateLink(
+export async function fetchCourseTemplateLinks(
   idMataKuliah: string,
-): Promise<ServiceResult<LmsAuditTemplateDto | null>> {
-  return apiFetch<LmsAuditTemplateDto | null>('/api/lms-audit/template-link', {
+): Promise<ServiceResult<LmsCourseTemplateLinksResultDto>> {
+  return apiFetch<LmsCourseTemplateLinksResultDto>('/api/lms-audit/template-link', {
     params: { id_mata_kuliah: idMataKuliah },
     cache: 'no-store',
   });
 }
 
-export async function saveCourseTemplateLink(payload: {
+export async function saveCourseTemplateLinks(payload: {
   id_mata_kuliah: string;
-  template_id: string | null;
-}): Promise<ServiceResult<{ linked: boolean; template: LmsAuditTemplateDto | null }>> {
-  return apiFetch<{ linked: boolean; template: LmsAuditTemplateDto | null }>('/api/lms-audit/template-link', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  template_ids: string[];
+  default_template_id: string | null;
+}): Promise<ServiceResult<{ linked: boolean } & LmsCourseTemplateLinksResultDto>> {
+  return apiFetch<{ linked: boolean } & LmsCourseTemplateLinksResultDto>(
+    '/api/lms-audit/template-link',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
 }
 
 export async function saveLmsTemplate(payload: {
+  id?: string;
   key: string;
   name: string;
   description?: string | null;
@@ -319,6 +337,7 @@ export type RunLmsAuditCheckPayload = {
   term: string;
   modul: number;
   id_mata_kuliah: string;
+  template_id?: string | null;
   source_mode?: 'MOODLE_REST' | 'API_ANYTHING' | 'HYBRID';
   sectionExists: boolean;
   groups: Record<string, string>;
@@ -347,6 +366,7 @@ export async function fetchAndCheckLmsAudit(payload: {
   term: string;
   modul: number;
   id_mata_kuliah: string;
+  template_id?: string | null;
   courseId: number;
   moodleSession: string;
 }): Promise<ServiceResult<RunLmsAuditCheckResultDto>> {
