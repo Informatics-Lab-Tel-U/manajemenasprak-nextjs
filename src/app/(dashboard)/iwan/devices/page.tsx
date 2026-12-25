@@ -62,6 +62,10 @@ interface DeviceItem {
   status: string;
   computedStatus: 'online' | 'offline' | 'streaming';
   activeViewer: string | null;
+  lmsAccount: string | null;
+  lmsAccountName: string | null;
+  lmsAccountSource: string | null;
+  lmsAccountDetectedAt: string | null;
   lastSeen: string;
 }
 
@@ -343,9 +347,9 @@ export default function IwanDevicesPage() {
         {/* Table */}
         {isLoading && devices.length === 0 ? (
           <TableSkeleton
-            columnCount={8}
+            columnCount={9}
             rowCount={Math.min(pageSize, 5)}
-            columnWidths={['64px', '140px', '140px', '170px', '150px', '150px', '120px', '140px']}
+            columnWidths={['64px', '140px', '140px', '170px', '150px', '150px', '200px', '120px', '140px']}
             hasActions
           />
         ) : (
@@ -362,6 +366,7 @@ export default function IwanDevicesPage() {
                   <TableHead>MAC Address</TableHead>
                   <TableHead>IP LAN Terkini</TableHead>
                   <TableHead>Hostname Windows</TableHead>
+                  <TableHead>Akun LMS</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Detak Terakhir</TableHead>
                   <TableHead className="text-right">Aksi</TableHead>
@@ -370,7 +375,7 @@ export default function IwanDevicesPage() {
               <TableBody>
                 {paginatedDevices.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={9} className="h-32 text-center text-muted-foreground">
+                    <TableCell colSpan={10} className="h-32 text-center text-muted-foreground">
                       Tidak ada perangkat yang sesuai.
                     </TableCell>
                   </TableRow>
@@ -405,6 +410,22 @@ export default function IwanDevicesPage() {
                         <TableCell className="font-mono text-xs tabular-nums">{dev.localIp}:{dev.port}</TableCell>
                         <TableCell className="font-mono text-xs text-muted-foreground">
                           {dev.hostnameRaw || '-'}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {dev.lmsAccount ? (
+                            <div className="max-w-[220px] min-w-0">
+                              <p className="truncate font-mono text-foreground" title={dev.lmsAccount}>
+                                {dev.lmsAccount}
+                              </p>
+                              {dev.lmsAccountName ? (
+                                <p className="truncate text-muted-foreground" title={dev.lmsAccountName}>
+                                  {dev.lmsAccountName}
+                                </p>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">-</span>
+                          )}
                         </TableCell>
                         <TableCell>
                           {isStreaming ? (

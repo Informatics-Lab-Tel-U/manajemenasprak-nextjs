@@ -25,6 +25,10 @@ export interface IwanDevice {
   status: string;
   computedStatus: 'online' | 'offline' | 'streaming';
   activeViewer: string | null;
+  lmsAccount: string | null;
+  lmsAccountName: string | null;
+  lmsAccountSource: string | null;
+  lmsAccountDetectedAt: string | null;
   lastSeen: string;
   createdAt: string;
   updatedAt: string;
