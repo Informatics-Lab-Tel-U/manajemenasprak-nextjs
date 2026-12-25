@@ -401,7 +401,7 @@ export default function IwanDomainReviewPage() {
           }
           description={
             pipelineStatus.processingCount > 0 ? (
-              <span className="inline-block bg-gradient-to-r from-muted-foreground via-foreground to-muted-foreground bg-[length:200%_100%] bg-clip-text text-transparent motion-safe:animate-[text-shimmer_2.2s_linear_infinite]">
+              <span className="text-muted-foreground">
                 Memvalidasi {pipelineStatus.processingCount} DNS
               </span>
             ) : pipelineStatus.pendingCount > 0 ? (

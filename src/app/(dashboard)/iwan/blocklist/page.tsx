@@ -83,110 +83,16 @@ const TABLE_EDGE_PADDING =
 
 const FILE_SHARE_SET = new Set<string>(DEFAULT_FILE_SHARE_DOMAINS);
 
-interface TablePaginationProps {
-  currentPage: number;
-  totalPages: number;
-  pageSize: number;
-  onPageChange: (page: number) => void;
-  onPageSizeChange: (size: number) => void;
-}
-
-function TablePagination({
-  currentPage,
-  totalPages,
-  pageSize,
-  onPageChange,
-  onPageSizeChange,
-}: TablePaginationProps) {
-  return (
-    <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-0">
-      <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
-        <p className="text-sm font-medium whitespace-nowrap">Baris per halaman</p>
-        <Select
-          value={`${pageSize}`}
-          onValueChange={(value) => {
-            onPageSizeChange(Number(value));
-            onPageChange(1);
-          }}
-        >
-          <SelectTrigger size="sm" className="w-full sm:w-[70px]">
-            <SelectValue placeholder={pageSize} />
-          </SelectTrigger>
-          <SelectContent side="top">
-            <SelectGroup>
-              {[10, 20, 30, 50].map((size) => (
-                <SelectItem key={size} value={`${size}`}>
-                  {size}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end sm:gap-0">
-        <div className="order-3 flex w-full items-center justify-center text-sm font-medium tabular-nums sm:order-none sm:w-auto sm:min-w-[120px]">
-          Halaman {currentPage} dari {totalPages}
-        </div>
-        <div className="order-2 flex justify-between gap-2 sm:order-none sm:ml-4 sm:justify-end sm:gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-            disabled={currentPage <= 1}
-            className="flex-1 sm:flex-none"
-          >
-            <ChevronLeft className="h-4 w-4 shrink-0" />
-            <span className="ml-1 hidden sm:inline">Sebelumnya</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
-            disabled={currentPage >= totalPages}
-            className="flex-1 sm:flex-none"
-          >
-            <span className="hidden sm:inline">Berikutnya</span>
-            <ChevronRight className="h-4 w-4 shrink-0 sm:ml-1" />
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-type TypeFilter = 'ALL' | 'domain' | 'keyword';
-type BlocklistTab = 'manual' | 'feed' | 'learning';
-
-interface PatternRuleRow {
-  pattern: string;
-  match_mode: 'any' | 'domain_only';
-  hit_count: number;
-  confirmed_count: number;
-  false_positive_count: number;
-  last_hit_at: string | null;
-}
-
-interface PolicyExceptionRow {
-  id: string;
-  exception_type: 'ignore_token' | 'safe_window_title';
-  value: string;
-  source: 'admin' | 'ai_learned';
-  reason: string | null;
-  confidence: number | null;
-  created_at: string;
-}
-
-const DEFAULT_FEED_CONFIG: IwanFeedConfig = {
-  enabled: true,
-  sourceUrl: 'https://raw.githubusercontent.com/nullgen-inc/ai-blocklist/main/lists/ai.domains.txt',
-  etag: null,
-  lastSyncedAt: null,
-  lastError: null,
-  domainCount: 0,
-};
+import {
+  TablePagination,
+  DEFAULT_FEED_CONFIG,
+  type TypeFilter,
+  type BlocklistTab,
+  type PatternRuleRow,
+  type PolicyExceptionRow,
+} from './_components/BlocklistShared';
+import { NullgenFeedTab } from './_components/NullgenFeedTab';
+import { PatternLearningTab } from './_components/PatternLearningTab';
 
 function IwanBlocklistContent() {
   const searchParams = useSearchParams();
@@ -913,320 +819,56 @@ function IwanBlocklistContent() {
         </TabsContent>
 
         <TabsContent value="feed" className="mt-0 space-y-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="relative w-full sm:max-w-sm">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Cari domain feed..."
-                value={feedSearchQuery}
-                onChange={(e) => {
-                  setFeedSearchQuery(e.target.value);
-                  setFeedPage(1);
-                }}
-                className="pl-8"
-                aria-label="Cari domain feed Nullgen"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 sm:ml-auto">
-              <div className="flex items-center gap-2">
-                <Switch
-                  id="toggle-nullgen-feed"
-                  checked={feedConfig.enabled}
-                  disabled={isSyncingFeed || isLoading}
-                  onCheckedChange={(checked) => void handleToggleFeed(checked)}
-                />
-                <Label htmlFor="toggle-nullgen-feed" className="text-sm font-normal">
-                  Sync Harian
-                </Label>
-              </div>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={isSyncingFeed || isLoading}
-                onClick={() => void handleSyncFeed()}
-              >
-                <RefreshCw data-icon="inline-start" className={isSyncingFeed ? 'animate-spin' : ''} />
-                {isSyncingFeed ? 'Menyinkronkan...' : 'Sinkronkan'}
-              </Button>
-            </div>
-          </div>
-
-          {feedConfig.lastError && (
-            <Alert variant="destructive">
-              <AlertTriangle aria-hidden="true" />
-              <AlertTitle>Sinkronisasi gagal</AlertTitle>
-              <AlertDescription className="text-xs">{feedConfig.lastError}</AlertDescription>
-            </Alert>
-          )}
-
-          <div className="overflow-hidden rounded-md border">
-            <Table className={`2xl:text-base ${TABLE_EDGE_PADDING}`}>
-              <TableHeader className="bg-muted">
-                <TableRow>
-                  <TableHead className="w-16">No.</TableHead>
-                  <TableHead>Hostname</TableHead>
-                  <TableHead className="w-[220px]">Sumber</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {isLoading && feedDomains.length === 0 ? (
-                  Array.from({ length: 5 }).map((_, i) => (
-                    <TableRow key={i}>
-                      {Array.from({ length: 3 }).map((__, j) => (
-                        <TableCell key={j}>
-                          <Skeleton className="h-5 w-full" />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                ) : filteredFeedDomains.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={3} className="h-32 text-center text-muted-foreground">
-                      {feedSearchQuery.trim()
-                        ? 'Tidak ada domain yang cocok.'
-                        : 'Belum ada data feed.'}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  paginatedFeedDomains.map((domain, index) => (
-                    <TableRow key={domain}>
-                      <TableCell className="font-medium tabular-nums">
-                        {(safeFeedPage - 1) * feedPageSize + index + 1}
-                      </TableCell>
-                      <TableCell className="font-medium text-foreground break-words">
-                        {domain}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className="gap-1.5 px-1.5 text-muted-foreground">
-                          <Globe className="size-3" aria-hidden="true" />
-                          {FILE_SHARE_SET.has(domain)
-                            ? 'File Sharing'
-                            : 'nullgen-inc/ai-blocklist'}
-                        </Badge>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
-
-          <TablePagination
-            currentPage={safeFeedPage}
-            totalPages={feedTotalPages}
-            pageSize={feedPageSize}
-            onPageChange={setFeedPage}
-            onPageSizeChange={setFeedPageSize}
+          <NullgenFeedTab
+            tableEdgePadding={TABLE_EDGE_PADDING}
+            fileShareSet={FILE_SHARE_SET}
+            feedConfig={feedConfig}
+            feedDomainsCount={feedDomains.length}
+            filteredFeedDomainsCount={filteredFeedDomains.length}
+            paginatedFeedDomains={paginatedFeedDomains}
+            feedSearchQuery={feedSearchQuery}
+            onFeedSearchChange={(value) => {
+              setFeedSearchQuery(value);
+              setFeedPage(1);
+            }}
+            isSyncingFeed={isSyncingFeed}
+            isLoading={isLoading}
+            onToggleFeed={(checked) => void handleToggleFeed(checked)}
+            onSyncFeed={() => void handleSyncFeed()}
+            safeFeedPage={safeFeedPage}
+            feedTotalPages={feedTotalPages}
+            feedPageSize={feedPageSize}
+            onFeedPageChange={setFeedPage}
+            onFeedPageSizeChange={setFeedPageSize}
           />
         </TabsContent>
 
         <TabsContent value="learning" className="mt-0 space-y-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="relative w-full sm:max-w-sm">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder={
-                  learningView === 'exceptions'
-                    ? 'Cari pengecualian...'
-                    : 'Cari statistik pattern...'
-                }
-                value={learningSearch}
-                onChange={(e) => {
-                  setLearningSearch(e.target.value);
-                  setLearningPage(1);
-                }}
-                className="pl-8"
-                aria-label="Cari data pattern learning"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-              <Select
-                value={learningView}
-                onValueChange={(value) => {
-                  setLearningView(value as 'exceptions' | 'rules');
-                  setLearningPage(1);
-                }}
-              >
-                <SelectTrigger className="w-full sm:w-[190px]" aria-label="Pilih data learning">
-                  <SelectValue placeholder="Pengecualian" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="exceptions">
-                    Pengecualian ({learningExceptions.length})
-                  </SelectItem>
-                  <SelectItem value="rules">
-                    Statistik Pattern ({learningRules.length})
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={isLoadingLearning}
-                onClick={() => void loadLearning()}
-              >
-                <RefreshCw
-                  data-icon="inline-start"
-                  className={isLoadingLearning ? 'animate-spin' : ''}
-                />
-                Muat Ulang
-              </Button>
-            </div>
-          </div>
-
-          <div className="overflow-hidden rounded-md border">
-            {learningView === 'exceptions' ? (
-              <Table className={`md:table-fixed 2xl:text-base ${TABLE_EDGE_PADDING}`}>
-                <TableHeader className="bg-muted">
-                  <TableRow>
-                    <TableHead className="w-14">No.</TableHead>
-                    <TableHead>Nilai</TableHead>
-                    <TableHead className="w-[140px]">Tipe</TableHead>
-                    <TableHead className="w-[100px]">Sumber</TableHead>
-                    <TableHead className="md:w-[26%]">Alasan</TableHead>
-                    <TableHead className="w-[72px] text-right">Aksi</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {isLoadingLearning && learningExceptions.length === 0 ? (
-                    Array.from({ length: 5 }).map((_, i) => (
-                      <TableRow key={i}>
-                        {Array.from({ length: 6 }).map((__, j) => (
-                          <TableCell key={j}>
-                            <Skeleton className="h-5 w-full" />
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    ))
-                  ) : paginatedLearningExceptions.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
-                        {learningSearch.trim()
-                          ? 'Tidak ada pengecualian yang cocok.'
-                          : 'Belum ada pengecualian terpelajari.'}
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    paginatedLearningExceptions.map((ex, idx) => (
-                      <TableRow key={ex.id}>
-                        <TableCell className="font-medium tabular-nums">
-                          {(safeLearningPage - 1) * learningPageSize + idx + 1}
-                        </TableCell>
-                        <TableCell className="whitespace-normal font-medium text-foreground">
-                          <div className="min-w-[180px] max-w-[280px] md:min-w-0 md:max-w-none break-words [overflow-wrap:anywhere]">
-                            {ex.value}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">
-                            {ex.exception_type === 'ignore_token' ? 'Token Diabaikan' : 'Judul Aman'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={ex.source === 'ai_learned' ? 'secondary' : 'outline'}>
-                            {ex.source === 'ai_learned' ? 'AI' : 'Admin'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          <div
-                            className="max-w-[240px] md:max-w-none truncate"
-                            title={ex.reason ?? ''}
-                          >
-                            {ex.reason || '—'}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon-sm"
-                            disabled={removingExceptionId === ex.id}
-                            aria-label={`Hapus pengecualian ${ex.value}`}
-                            onClick={() => void handleRemoveException(ex.id)}
-                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            ) : (
-              <Table className={`md:table-fixed 2xl:text-base ${TABLE_EDGE_PADDING}`}>
-                <TableHeader className="bg-muted">
-                  <TableRow>
-                    <TableHead className="w-14">No.</TableHead>
-                    <TableHead>Pattern</TableHead>
-                    <TableHead className="w-[140px]">Mode</TableHead>
-                    <TableHead className="w-[80px] text-right">Hit</TableHead>
-                    <TableHead className="w-[100px] text-right">Dilarang</TableHead>
-                    <TableHead className="w-[125px] text-right">False Positive</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {isLoadingLearning && learningRules.length === 0 ? (
-                    Array.from({ length: 5 }).map((_, i) => (
-                      <TableRow key={i}>
-                        {Array.from({ length: 6 }).map((__, j) => (
-                          <TableCell key={j}>
-                            <Skeleton className="h-5 w-full" />
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    ))
-                  ) : paginatedLearningRules.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
-                        {learningSearch.trim()
-                          ? 'Tidak ada pattern yang cocok.'
-                          : 'Belum ada statistik pattern tercatat.'}
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    paginatedLearningRules.map((rule, idx) => (
-                      <TableRow key={rule.pattern}>
-                        <TableCell className="font-medium tabular-nums">
-                          {(safeLearningPage - 1) * learningPageSize + idx + 1}
-                        </TableCell>
-                        <TableCell className="whitespace-normal font-medium text-foreground">
-                          <div className="min-w-[180px] max-w-[280px] md:min-w-0 md:max-w-none break-words [overflow-wrap:anywhere]">
-                            {rule.pattern}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={rule.match_mode === 'domain_only' ? 'secondary' : 'outline'}>
-                            {rule.match_mode === 'domain_only' ? 'Khusus Domain' : 'Semua'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">{rule.hit_count}</TableCell>
-                        <TableCell className="text-right tabular-nums text-destructive">
-                          {rule.confirmed_count}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums text-emerald-600 dark:text-emerald-400">
-                          {rule.false_positive_count}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            )}
-          </div>
-
-          <TablePagination
-            currentPage={safeLearningPage}
-            totalPages={learningTotalPages}
-            pageSize={learningPageSize}
-            onPageChange={setLearningPage}
-            onPageSizeChange={setLearningPageSize}
+          <PatternLearningTab
+            tableEdgePadding={TABLE_EDGE_PADDING}
+            learningView={learningView}
+            onLearningViewChange={(view) => {
+              setLearningView(view);
+              setLearningPage(1);
+            }}
+            learningSearch={learningSearch}
+            onLearningSearchChange={(value) => {
+              setLearningSearch(value);
+              setLearningPage(1);
+            }}
+            learningExceptionsCount={learningExceptions.length}
+            learningRulesCount={learningRules.length}
+            paginatedLearningExceptions={paginatedLearningExceptions}
+            paginatedLearningRules={paginatedLearningRules}
+            isLoadingLearning={isLoadingLearning}
+            onReloadLearning={() => void loadLearning()}
+            removingExceptionId={removingExceptionId}
+            onRemoveException={(id) => void handleRemoveException(id)}
+            safeLearningPage={safeLearningPage}
+            learningTotalPages={learningTotalPages}
+            learningPageSize={learningPageSize}
+            onLearningPageChange={setLearningPage}
+            onLearningPageSizeChange={setLearningPageSize}
           />
         </TabsContent>
       </Tabs>

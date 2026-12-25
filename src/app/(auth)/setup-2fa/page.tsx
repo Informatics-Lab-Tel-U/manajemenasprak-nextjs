@@ -61,6 +61,16 @@ export default function Setup2FAPage() {
     initEnroll();
   }, [initEnroll]);
 
+  const qrCodeSrc = React.useMemo(() => {
+    if (!qrCodeSvg) return null;
+    const trimmed = qrCodeSvg.trim();
+    if (trimmed.startsWith('data:image/')) return trimmed;
+    if (trimmed.startsWith('<svg')) {
+      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(trimmed)}`;
+    }
+    return null;
+  }, [qrCodeSvg]);
+
   const handleCopySecret = () => {
     if (!secret) return;
     navigator.clipboard.writeText(secret);
@@ -166,11 +176,11 @@ export default function Setup2FAPage() {
                         1. Pindai QR Code dengan Aplikasi Authenticator
                       </p>
                       <div className="flex justify-center">
-                        {qrCodeSvg ? (
-                          <div
-                            className="bg-white p-3 rounded-lg border shadow-sm inline-block"
-                            dangerouslySetInnerHTML={{ __html: qrCodeSvg }}
-                          />
+                        {qrCodeSrc ? (
+                          <div className="bg-white p-3 rounded-lg border shadow-sm inline-block">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={qrCodeSrc} alt="QR Code 2FA" className="size-48" />
+                          </div>
                         ) : (
                           <div className="size-48 bg-muted rounded flex items-center justify-center text-xs text-muted-foreground">
                             Memuat QR...

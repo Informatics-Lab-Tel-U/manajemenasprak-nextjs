@@ -45,7 +45,6 @@ export function TurnstileWidget({
         siteKey={siteKey}
         injectScript={false}
         onSuccess={(token) => {
-          console.log('[Turnstile] Verification Success. Token:', token ? `${token.substring(0, 15)}...` : null);
           onVerify(token);
         }}
         onExpire={() => {

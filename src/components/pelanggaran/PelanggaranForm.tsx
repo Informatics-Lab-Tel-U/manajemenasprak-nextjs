@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useTermStore } from '@/store/useTermStore';
-import { Search, X, ChevronRight, Users, Calendar } from 'lucide-react';
+import { Search, X, ChevronRight, Users, Calendar, AlertTriangle } from 'lucide-react';
 import { Spinner } from '@/components/ui/spinner';
 import { toast } from 'sonner';
 import type { Asprak, Jadwal, Praktikum } from '@/types/database';
@@ -511,9 +511,12 @@ export default function PelanggaranForm({
                   </button>
 
                   {selectedAsprakIds.length > 1 && (
-                    <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
-                      ⚠ Multi-pilih: semua asprak akan dicatat dengan jenis, modul, dan kelas yang
-                      sama.
+                    <p className="mt-1 flex items-start gap-1.5 text-xs text-amber-600 dark:text-amber-400">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        Multi-pilih: semua asprak akan dicatat dengan jenis, modul, dan kelas yang
+                        sama.
+                      </span>
                     </p>
                   )}
                 </Field>

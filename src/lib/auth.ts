@@ -5,6 +5,7 @@ import { headers as nextHeaders } from 'next/headers';
 import { logger } from '@/lib/logger';
 import { Role } from '@/config/rbac';
 import { AUTH_CONFIG, isMfaRequiredForRole, isMfaRequiredForUser } from '@/config/auth';
+import { verifyAuthHeader } from '@/lib/authHeader';
 import type { Pengguna } from '@/types/database';
 
 export type AuthUser = {
@@ -14,15 +15,14 @@ export type AuthUser = {
   pengguna: Pengguna;
 };
 
-/** Read the auth user embedded by middleware — zero network calls. */
+/** Read the signed auth user embedded by middleware — zero network calls. */
 async function getCurrentUserFromHeader(): Promise<AuthUser | null> {
   try {
     const reqHeaders = await nextHeaders();
     const xAuthUser = reqHeaders.get('x-auth-user');
-    if (!xAuthUser) return null;
-    const decoded = JSON.parse(Buffer.from(xAuthUser, 'base64').toString('utf-8'));
+    const decoded = await verifyAuthHeader<AuthUser>(xAuthUser);
     if (decoded?.id && decoded?.token && decoded?.pengguna) {
-      return decoded as AuthUser;
+      return decoded;
     }
   } catch {
   }

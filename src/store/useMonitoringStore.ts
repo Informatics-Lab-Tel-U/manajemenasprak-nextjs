@@ -6,6 +6,7 @@ export type LabStatus = {
   kelas: string;
   status: string;
   last_seen: string;
+  response_time_ms?: number | null;
 };
 
 export type HeartbeatPoint = {
@@ -34,7 +35,6 @@ interface MonitoringState {
 // Client global untuk websocket — disimpan di luar React lifecycle
 const supabase = createClient();
 let channelLab: ReturnType<typeof supabase.channel> | null = null;
-let channelHeartbeat: ReturnType<typeof supabase.channel> | null = null;
 // Mutex: menjamin init() hanya berjalan satu kali meskipun dipanggil bersamaan
 let initPromise: Promise<void> | null = null;
 // Deduplikasi & cooldown untuk fallback fetch agar tidak menguras kuota CF Workers
@@ -123,8 +123,8 @@ export const useMonitoringStore = create<MonitoringState>((set, get) => ({
       // Initial fetch sekali (menghormati cooldown agar tidak burst saat remount)
       await fetchStatus(get().labStatus.length === 0);
 
-      // Polling dimulai dulu sebagai fallback, akan dimatikan saat kedua channel SUBSCRIBED
-      if (subscribedChannels.size < 2) {
+      // Polling dimulai dulu sebagai fallback, akan dimatikan saat channelLab SUBSCRIBED
+      if (subscribedChannels.size < 1) {
         startPolling();
       }
 
@@ -139,7 +139,7 @@ export const useMonitoringStore = create<MonitoringState>((set, get) => ({
         if (status === 'SUBSCRIBED') {
           subscribedChannels.add(channelName);
           loggedErrorChannels.delete(channelName);
-          if (subscribedChannels.size >= 2) {
+          if (subscribedChannels.size >= 1) {
             stopPolling();
           }
           return;
@@ -156,7 +156,8 @@ export const useMonitoringStore = create<MonitoringState>((set, get) => ({
         }
       };
 
-      // Setup WebSocket Subscription untuk monitoring_lab
+      // Setup WebSocket Subscription untuk monitoring_lab (termasuk response_time_ms live
+      // sehingga monitoring_heartbeat_log tidak perlu masuk publikasi supabase_realtime).
       if (!channelLab) {
         channelLab = supabase
           .channel('global_monitoring_lab')
@@ -165,51 +166,40 @@ export const useMonitoringStore = create<MonitoringState>((set, get) => ({
             { event: '*', schema: 'public', table: 'monitoring_lab' },
             (payload) => {
               const updatedRow = payload.new as LabStatus;
+              if (!updatedRow?.lab_id) return;
               set((state) => {
                 const existingIndex = state.labStatus.findIndex((item) => item.lab_id === updatedRow.lab_id);
-                if (existingIndex !== -1) {
-                  const newData = [...state.labStatus];
-                  newData[existingIndex] = updatedRow;
-                  return { labStatus: newData.sort((a, b) => a.lab_id.localeCompare(b.lab_id)) };
+                const nextLabs =
+                  existingIndex !== -1
+                    ? state.labStatus.map((item, idx) => (idx === existingIndex ? updatedRow : item))
+                    : [...state.labStatus, updatedRow];
+                nextLabs.sort((a, b) => a.lab_id.localeCompare(b.lab_id));
+
+                const currentPoints = state.heartbeatData[updatedRow.lab_id] || [];
+                const nextPoint: HeartbeatPoint = {
+                  created_at: updatedRow.last_seen,
+                  response_time_ms: updatedRow.response_time_ms ?? null,
+                };
+                const lastPoint = currentPoints[currentPoints.length - 1];
+                if (lastPoint?.created_at === nextPoint.created_at) {
+                  return { labStatus: nextLabs };
                 }
-                return { labStatus: [...state.labStatus, updatedRow].sort((a, b) => a.lab_id.localeCompare(b.lab_id)) };
-              });
-            }
-          )
-          .subscribe(handleChannelStatus('Lab'));
-      }
-
-      // Setup WebSocket Subscription untuk monitoring_heartbeat_log
-      if (!channelHeartbeat) {
-        channelHeartbeat = supabase
-          .channel('global_monitoring_heartbeat')
-          .on(
-            'postgres_changes',
-            { event: 'INSERT', schema: 'public', table: 'monitoring_heartbeat_log' },
-            (payload) => {
-              const newLog = payload.new as any;
-              set((state) => {
-                const labId = newLog.lab_id;
-                const currentList = state.heartbeatData[labId] || [];
-                const updatedList = [
-                  ...currentList,
-                  { created_at: newLog.created_at, response_time_ms: newLog.response_time_ms },
-                ];
-
-                if (updatedList.length > MAX_POINTS) {
-                  updatedList.shift();
+                const nextPoints = [...currentPoints, nextPoint];
+                if (nextPoints.length > MAX_POINTS) {
+                  nextPoints.shift();
                 }
 
                 return {
+                  labStatus: nextLabs,
                   heartbeatData: {
                     ...state.heartbeatData,
-                    [labId]: updatedList,
+                    [updatedRow.lab_id]: nextPoints,
                   },
                 };
               });
             }
           )
-          .subscribe(handleChannelStatus('Heartbeat'));
+          .subscribe(handleChannelStatus('Lab'));
       }
     })();
 
@@ -218,7 +208,6 @@ export const useMonitoringStore = create<MonitoringState>((set, get) => ({
 
   cleanup: () => {
     if (channelLab) { supabase.removeChannel(channelLab); channelLab = null; }
-    if (channelHeartbeat) { supabase.removeChannel(channelHeartbeat); channelHeartbeat = null; }
     stopPolling();
     if (nowTimer) { clearInterval(nowTimer); nowTimer = null; }
     subscribedChannels.clear();

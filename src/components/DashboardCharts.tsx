@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Cell, Label, Pie, PieChart } from 'recharts';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
 import { Search, X, GripVertical } from 'lucide-react';
@@ -13,20 +12,28 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import {
-  ChartConfig,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from '@/components/ui/chart';
 import { SynchronizedJagaSnakeBorder } from '@/components/jadwal/JagaCell';
 import { ScheduleCell } from '@/components/jadwal/ScheduleCell';
 import { ROOMS, STATIC_SESSIONS } from '@/constants';
 import { useJaga } from '@/hooks/useJaga';
 import {
   useIwanEvidenceRealtime,
-  type EvidenceLogItem,
 } from '@/hooks/useIwanEvidenceRealtime';
+import {
+  MAX_JAGA_CODES,
+  DASHBOARD_LAYOUT_STORAGE_KEY,
+  DEFAULT_DASHBOARD_LAYOUT,
+  MONO_CHART_SHADES,
+  normalizeLayoutState,
+  splitJagaRows,
+  matchesScheduleQuery,
+  EvidenceListRow,
+  type EvidencePlacement,
+  type BottomCardId,
+  type DraggableCardId,
+  type DashboardLayoutState,
+} from '@/components/dashboard-charts/helpers';
+import { AsprakAngkatanCard } from '@/components/dashboard-charts/AsprakAngkatanCard';
 import { useScheduleData } from '@/hooks/useScheduleData';
 import { isLabOnline } from '@/lib/labStatus';
 import { useMonitoringStore } from '@/store/useMonitoringStore';
@@ -34,148 +41,6 @@ import { usePresensiJagaStore } from '@/store/usePresensiJagaStore';
 import { Jadwal, JadwalPengganti } from '@/types/database';
 import { getCourseColor } from '@/utils/colorUtils';
 import { getDashboardNow, getJagaShiftsByDay } from '@/utils/jagaUtils';
-
-const MAX_JAGA_CODES = 6;
-const DASHBOARD_LAYOUT_STORAGE_KEY = 'manas:beranda-layout-v1';
-
-type EvidencePlacement = 'bottom' | 'left' | 'right';
-type BottomCardId = 'asprak' | 'evidence' | 'jadwal-dist';
-type DraggableCardId = 'jadwal' | BottomCardId;
-
-interface DashboardLayoutState {
-  evidencePlacement: EvidencePlacement;
-  bottomOrder: BottomCardId[];
-}
-
-const DEFAULT_DASHBOARD_LAYOUT: DashboardLayoutState = {
-  evidencePlacement: 'bottom',
-  bottomOrder: ['asprak', 'evidence', 'jadwal-dist'],
-};
-
-function normalizeLayoutState(raw: unknown): DashboardLayoutState {
-  if (!raw || typeof raw !== 'object') return DEFAULT_DASHBOARD_LAYOUT;
-  const obj = raw as Partial<DashboardLayoutState>;
-  const placement: EvidencePlacement =
-    obj.evidencePlacement === 'left' || obj.evidencePlacement === 'right' || obj.evidencePlacement === 'bottom'
-      ? obj.evidencePlacement
-      : 'bottom';
-  const validIds: BottomCardId[] = ['asprak', 'evidence', 'jadwal-dist'];
-  const seen = new Set<BottomCardId>();
-  const order: BottomCardId[] = [];
-  if (Array.isArray(obj.bottomOrder)) {
-    for (const item of obj.bottomOrder) {
-      if (validIds.includes(item as BottomCardId) && !seen.has(item as BottomCardId)) {
-        seen.add(item as BottomCardId);
-        order.push(item as BottomCardId);
-      }
-    }
-  }
-  for (const id of validIds) {
-    if (!seen.has(id)) order.push(id);
-  }
-  return { evidencePlacement: placement, bottomOrder: order };
-}
-
-const MONO_CHART_SHADES = [
-  'var(--foreground)',
-  'color-mix(in oklch, var(--foreground) 72%, var(--background))',
-  'color-mix(in oklch, var(--foreground) 52%, var(--background))',
-  'color-mix(in oklch, var(--foreground) 34%, var(--background))',
-  'color-mix(in oklch, var(--foreground) 20%, var(--background))',
-];
-
-// 1 kode = 1 kotak penuh. 2 kode = sejajar. 3-4 kode = 2 kolom. 5-6 kode = 3 kolom.
-function splitJagaRows<T>(tiles: T[]): T[][] {
-  const cols = tiles.length <= 2 ? tiles.length : tiles.length <= 4 ? 2 : 3;
-  const rows: T[][] = [];
-  for (let i = 0; i < tiles.length; i += cols) rows.push(tiles.slice(i, i + cols));
-  return rows;
-}
-
-const chartConfigAsprak = {
-  count: {
-    label: 'Jumlah Asprak',
-    color: 'var(--foreground)',
-  },
-} satisfies ChartConfig;
-
-function matchesScheduleQuery(jadwal: Jadwal, room: string, normalizedQuery: string): boolean {
-  if (!normalizedQuery) return true;
-  const fields = [
-    jadwal.kelas,
-    jadwal.mata_kuliah?.nama_lengkap,
-    jadwal.mata_kuliah?.praktikum?.nama,
-    jadwal.dosen,
-    jadwal.ruangan,
-    room,
-  ];
-  return fields.some((field) => field?.toLowerCase().includes(normalizedQuery));
-}
-
-function EvidenceListRow({
-  item,
-  isRecentInsert,
-}: {
-  item: EvidenceLogItem;
-  isRecentInsert: boolean;
-}) {
-  const [expanded, setExpanded] = useState(!isRecentInsert);
-
-  useEffect(() => {
-    if (expanded) return;
-    let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => setExpanded(true));
-    });
-    return () => {
-      cancelAnimationFrame(raf1);
-      if (raf2) cancelAnimationFrame(raf2);
-    };
-  }, [expanded]);
-
-  const detectedDate = item.detectedAt ? new Date(item.detectedAt) : null;
-  const timeLabel =
-    detectedDate && !Number.isNaN(detectedDate.getTime())
-      ? format(detectedDate, 'dd MMM, HH:mm', { locale: id })
-      : '-';
-
-  return (
-    <div
-      style={{
-        gridTemplateRows: expanded ? '1fr' : '0fr',
-        opacity: expanded ? 1 : 0,
-        transform: expanded ? 'translateY(0)' : 'translateY(-6px)',
-        transition:
-          'grid-template-rows 360ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease-out, transform 360ms cubic-bezier(0.22, 1, 0.36, 1)',
-      }}
-      className="grid overflow-hidden"
-    >
-      <div className="min-h-0 overflow-hidden">
-        <Link
-          prefetch={false}
-          href="/iwan/evidence"
-          style={{
-            transition: 'border-color 2000ms ease-out, background-color 150ms ease-out',
-          }}
-          className={`flex min-h-14 items-center justify-between gap-3 rounded-lg border bg-transparent px-3.5 py-2.5 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-            isRecentInsert ? 'border-red-500/80 dark:border-red-500/70' : 'border-border'
-          }`}
-        >
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <p className="text-sm font-medium text-foreground truncate">
-              {item.roomName} - {item.deviceLabel} (Kursi {item.seatNumber})
-            </p>
-            <p className="text-xs text-muted-foreground truncate">{item.windowTitle}</p>
-          </div>
-
-          <div className="shrink-0 text-right">
-            <span className="text-xs text-muted-foreground tabular-nums">{timeLabel}</span>
-          </div>
-        </Link>
-      </div>
-    </div>
-  );
-}
 
 export default function DashboardCharts({
   asprakByAngkatan,
@@ -939,163 +804,20 @@ export default function DashboardCharts({
   });
 
   const asprakCardNode = (
-        <Card
-          key="asprak"
-          ref={asprakCardRef}
-          aria-busy={loading || undefined}
-          {...bottomDropProps('asprak')}
-          className={`flex flex-col bg-transparent border shadow-none py-5 gap-4 transition-colors ${
-            draggingCard === 'asprak'
-              ? 'opacity-60 border-foreground/40'
-              : dropTarget === 'bottom-asprak'
-                ? 'border-foreground/50 bg-accent/20'
-                : 'border-border'
-          }`}
-        >
-          <CardHeader className="flex flex-row items-start justify-between gap-2 px-5">
-            <div className="flex items-start gap-2 min-w-0">
-              {isEditingLayout && (
-                <button
-                  type="button"
-                  draggable
-                  onDragStart={(e) => startCardDrag(e, 'asprak', asprakCardRef.current)}
-                  onDragEnd={endCardDrag}
-                  title="Geser posisi kartu Asprak per Angkatan"
-                  aria-label="Geser posisi kartu Asprak per Angkatan"
-                  className="mt-0.5 inline-flex size-6 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <GripVertical className="size-4" aria-hidden="true" />
-                </button>
-              )}
-              <div className="min-w-0 space-y-1">
-                <CardTitle className="text-base font-semibold">Asprak per Angkatan</CardTitle>
-                <CardDescription className="text-xs">
-                  Komposisi asisten aktif berdasarkan angkatan
-                </CardDescription>
-              </div>
-            </div>
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="min-h-11 sm:min-h-8 shrink-0 bg-transparent border-border hover:bg-accent/50"
-            >
-              <Link prefetch={false} href="/asprak">
-                Detail
-              </Link>
-            </Button>
-          </CardHeader>
-
-          <CardContent className="flex-1 flex flex-col justify-between gap-4 px-5">
-            {loading ? (
-              <div className="flex flex-col items-center justify-center gap-5 py-4">
-                <Skeleton className="size-44 rounded-full" />
-                <span className="sr-only">Memuat data asprak per angkatan</span>
-                <div className="grid w-full grid-cols-2 gap-3 sm:grid-cols-3">
-                  {Array.from({ length: 3 }).map((_, idx) => (
-                    <Skeleton key={idx} className="h-10 w-full" />
-                  ))}
-                </div>
-              </div>
-            ) : error ? (
-              <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-border p-6 text-center">
-                <p className="text-sm text-muted-foreground">
-                  Gagal memuat komposisi asprak. Muat ulang halaman untuk mencoba lagi.
-                </p>
-              </div>
-            ) : dataAsprak.length === 0 || totalAsprak === 0 ? (
-              <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border p-6 text-center">
-                <p className="text-sm text-muted-foreground">
-                  Belum ada data asprak pada term ini.
-                </p>
-                <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-8 bg-transparent">
-                  <Link prefetch={false} href="/asprak">
-                    Kelola Asprak
-                  </Link>
-                </Button>
-              </div>
-            ) : (
-              <>
-                <div className="mx-auto flex w-full max-w-[240px] items-center justify-center">
-                  <ChartContainer
-                    config={chartConfigAsprak}
-                    className="mx-auto aspect-square max-h-[210px] w-full"
-                  >
-                    <PieChart>
-                      <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
-                      <Pie
-                        data={dataAsprak}
-                        dataKey="count"
-                        nameKey="label"
-                        innerRadius={58}
-                        outerRadius={84}
-                        minAngle={5}
-                        paddingAngle={2}
-                        cornerRadius={4}
-                        strokeWidth={0}
-                        isAnimationActive={false}
-                      >
-                        {dataAsprak.map((entry) => (
-                          <Cell key={entry.name} fill={entry.fill} />
-                        ))}
-                        <Label
-                          content={({ viewBox }) => {
-                            if (viewBox && 'cx' in viewBox && 'cy' in viewBox) {
-                              return (
-                                <text
-                                  x={viewBox.cx}
-                                  y={viewBox.cy}
-                                  textAnchor="middle"
-                                  dominantBaseline="middle"
-                                >
-                                  <tspan
-                                    x={viewBox.cx}
-                                    y={viewBox.cy}
-                                    className="fill-foreground text-2xl font-bold tabular-nums"
-                                  >
-                                    {totalAsprak}
-                                  </tspan>
-                                  <tspan
-                                    x={viewBox.cx}
-                                    y={(viewBox.cy || 0) + 20}
-                                    className="fill-muted-foreground text-xs"
-                                  >
-                                    Asprak
-                                  </tspan>
-                                </text>
-                              );
-                            }
-                            return null;
-                          }}
-                        />
-                      </Pie>
-                    </PieChart>
-                  </ChartContainer>
-                </div>
-
-                <div className="grid max-h-32 grid-cols-2 gap-x-3 gap-y-2.5 overflow-y-auto sm:grid-cols-[repeat(auto-fit,minmax(88px,1fr))]">
-                  {dataAsprak.map((item) => (
-                    <div key={item.name} className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className="size-2 rounded-full shrink-0 border border-border/50"
-                          style={{ backgroundColor: item.fill }}
-                          aria-hidden="true"
-                        />
-                        <span className="text-xs text-muted-foreground truncate">
-                          Angkatan {item.name}
-                        </span>
-                      </div>
-                      <p className="text-sm font-semibold tabular-nums text-foreground pl-3.5">
-                        {item.count}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+    <AsprakAngkatanCard
+      key="asprak"
+      cardRef={asprakCardRef}
+      loading={loading}
+      error={error}
+      dataAsprak={dataAsprak}
+      totalAsprak={totalAsprak}
+      isEditingLayout={isEditingLayout}
+      isDragging={draggingCard === 'asprak'}
+      isDropTarget={dropTarget === 'bottom-asprak'}
+      dropProps={bottomDropProps('asprak')}
+      onStartDrag={startCardDrag}
+      onEndDrag={endCardDrag}
+    />
   );
 
   const evidenceCardNode = (

@@ -926,7 +926,7 @@ const PanduanClientPageComponent = function PanduanClientPage({ role }: PanduanC
                       <li>Edit nama dan role pengguna yang sudah ada.</li>
                       <li>Hapus akun pengguna.</li>
                       <li>
-                        Field password memiliki tombol <strong>👁 toggle</strong> untuk
+                        Field password memiliki tombol <strong>ikon mata (toggle)</strong> untuk
                         menampilkan/menyembunyikan karakter.
                       </li>
                       <li>

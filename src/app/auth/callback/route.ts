@@ -39,7 +39,7 @@ export async function GET(request: Request) {
     const user = data.user;
     const email = user.email?.toLowerCase() || '';
 
-    // 🛡️ SECURITY LAYER: Enforce allowed email domain
+    // Enforce allowed email domain
     if (!isAllowedEmailDomain(email)) {
       await supabase.auth.signOut();
       return NextResponse.redirect(

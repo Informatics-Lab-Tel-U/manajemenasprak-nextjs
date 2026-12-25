@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { hasAccess, isPublicPath, ROLE_DEFAULT_REDIRECT, type Role } from '@/config/rbac';
 import { AUTH_CONFIG, isMfaRequiredForUser } from '@/config/auth';
 import { proxyIwanRequest } from '@/lib/iwanProxy';
+import { signAuthHeader } from '@/lib/authHeader';
 
 // Cache maintenance status for 30 s — avoids one external fetch per request
 let maintenanceCache: { active: boolean; ts: number } | null = null;
@@ -337,7 +338,7 @@ export async function updateSession(request: NextRequest) {
     // Simpan auth user ke header agar forwardToHono tidak perlu re-auth
     if (token) {
       const authUser = { id: user.id, email: user.email ?? '', token, pengguna };
-      requestHeaders.set('x-auth-user', Buffer.from(JSON.stringify(authUser)).toString('base64'));
+      requestHeaders.set('x-auth-user', await signAuthHeader(authUser));
     }
     const apiResponse = NextResponse.next({ request: { headers: requestHeaders } });
     return applySupabaseCookies(apiResponse, supabaseResponse);
@@ -428,7 +429,7 @@ export async function updateSession(request: NextRequest) {
     token: token ?? '',
     pengguna,
   };
-  requestHeaders.set('x-auth-user', Buffer.from(JSON.stringify(authUser)).toString('base64'));
+  requestHeaders.set('x-auth-user', await signAuthHeader(authUser));
 
   const finalResponse = NextResponse.next({
     request: {
