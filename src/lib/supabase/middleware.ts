@@ -80,6 +80,7 @@ function redirectWithCookies(
 
 export async function updateSession(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const isPrivacyPath = pathname === '/privacy' || pathname.startsWith('/privacy/');
   const isIwanApi = pathname.startsWith('/api/iwan/');
   const isPraktikanGet =
     (pathname === '/api/praktikan' || pathname.startsWith('/api/praktikan/')) &&
@@ -132,7 +133,8 @@ export async function updateSession(request: NextRequest) {
       isMaintenanceMode &&
       !pathname.startsWith('/api/auth') &&
       pathname !== '/maintenance' &&
-      pathname !== '/login'
+      pathname !== '/login' &&
+      !isPrivacyPath
     ) {
       const url = request.nextUrl.clone();
       url.pathname = '/maintenance';
@@ -238,7 +240,7 @@ export async function updateSession(request: NextRequest) {
   if (isMaintenanceMode && !pathname.startsWith('/api/auth')) {
     const isAdmin = pengguna?.role === 'ADMIN';
 
-    if (!isAdmin && pathname !== '/maintenance' && pathname !== '/login') {
+    if (!isAdmin && pathname !== '/maintenance' && pathname !== '/login' && !isPrivacyPath) {
       return redirectWithCookies(request, supabaseResponse, '/maintenance');
     }
   }

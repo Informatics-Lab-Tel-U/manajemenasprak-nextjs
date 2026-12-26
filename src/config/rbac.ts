@@ -69,6 +69,7 @@ export const PUBLIC_PATHS = [
   AUTH_CONFIG.paths.login,
   '/auth',
   AUTH_CONFIG.paths.maintenance,
+  '/privacy',
 ];
 
 /**
