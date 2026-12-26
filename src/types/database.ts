@@ -56,6 +56,7 @@ export type UserWithEmail = Pengguna & {
   email: string;
   auth_created_at?: string;
   provider?: string;
+  logbook_name?: string | null;
   app_roles?: UserAppRole[];
 };
 

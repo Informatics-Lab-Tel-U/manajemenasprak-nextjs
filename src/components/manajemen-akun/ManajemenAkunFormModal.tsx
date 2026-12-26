@@ -65,13 +65,13 @@ export function ManajemenAkunFormModal({ open, onOpenChange, mode, user, onSucce
     {
       nama: '', email: '', password: '', showPassword: false, role: 'ASPRAK_KOOR', isLoading: false,
       praktikumList: [], tahunAjaranList: [], selectedPraktikumId: '', loadingPraktikum: false,
-      enableLogbook: false, logbookRole: 'INTERN',
+      enableLogbook: false, logbookRole: 'INTERN', logbookName: '',
     }
   );
   const {
     nama, email, password, showPassword, role, isLoading,
     praktikumList, tahunAjaranList, selectedPraktikumId, loadingPraktikum,
-    enableLogbook, logbookRole
+    enableLogbook, logbookRole, logbookName
   } = state;
   const { activeTerm } = useTermStore();
   const selectedTahun = activeTerm || '';
@@ -111,6 +111,7 @@ export function ManajemenAkunFormModal({ open, onOpenChange, mode, user, onSucce
       selectedPraktikumId: '',
       enableLogbook: hasLogbook,
       logbookRole: initialLogbookRole,
+      logbookName: user?.logbook_name ?? '',
     });
 
     // Fetch praktikum + existing assignment if ASPRAK_KOOR
@@ -240,6 +241,7 @@ export function ManajemenAkunFormModal({ open, onOpenChange, mode, user, onSucce
             role,
             praktikum_ids: role === 'ASPRAK_KOOR' ? [selectedPraktikumId] : undefined,
             app_roles,
+            logbook_name: logbookName.trim() || undefined,
           }),
         });
         const json = await res.json();
@@ -260,6 +262,7 @@ export function ManajemenAkunFormModal({ open, onOpenChange, mode, user, onSucce
           nama_lengkap: nama,
           role,
           app_roles,
+          logbook_name: logbookName.trim() || undefined,
         };
         if (role === 'ASPRAK_KOOR') {
           payload.praktikum_ids = [selectedPraktikumId];
@@ -479,6 +482,23 @@ export function ManajemenAkunFormModal({ open, onOpenChange, mode, user, onSucce
                           </FieldLabel>
                         ))}
                       </RadioGroup>
+                    </div>
+                  )}
+
+                  {(enableLogbook || role === 'ADMIN') && (
+                    <div className="flex flex-col gap-1.5 pt-2 border-t border-border/50">
+                      <Label htmlFor="akun-logbook-name">Nama Tampilan di Intern Logbook (Opsional)</Label>
+                      <Input
+                        id="akun-logbook-name"
+                        value={logbookName}
+                        onChange={(e) => updateState({ logbookName: e.target.value })}
+                        disabled={isLoading}
+                        maxLength={120}
+                        placeholder="Kosongkan untuk mengikuti nama Manajemen Asprak"
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Hanya berlaku di Intern Logbook; nama di Manajemen Asprak tidak berubah.
+                      </p>
                     </div>
                   )}
                 </div>
