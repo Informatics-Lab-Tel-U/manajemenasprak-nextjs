@@ -1,6 +1,8 @@
 import 'server-only';
 import { logger } from '@/lib/logger';
 import { headers as nextHeaders } from 'next/headers';
+import type { AuthUser } from '@/lib/auth';
+import { verifyAuthHeader } from '@/lib/authHeader';
 
 const BACKEND_URL = process.env.HONO_BACKEND_URL || 'https://manajemenasprak-backend.iflabdev.workers.dev';
 
@@ -25,11 +27,9 @@ export async function honoFetch<T = any>(
     try {
       const reqHeaders = await nextHeaders();
       const xAuthUser = reqHeaders.get('x-auth-user');
-      if (xAuthUser) {
-        const decoded = JSON.parse(Buffer.from(xAuthUser, 'base64').toString('utf-8'));
-        if (decoded?.token) {
-          authHeader = `Bearer ${decoded.token}`;
-        }
+      const decoded = await verifyAuthHeader<AuthUser>(xAuthUser);
+      if (decoded?.token) {
+        authHeader = `Bearer ${decoded.token}`;
       }
     } catch {
       // Not in a request context (e.g. build time) — fall through

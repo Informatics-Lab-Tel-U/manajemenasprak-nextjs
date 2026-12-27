@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { hasAccess, isPublicPath, ROLE_DEFAULT_REDIRECT, type Role } from '@/config/rbac';
-import { AUTH_CONFIG, isMfaRequiredForUser } from '@/config/auth';
+import { AUTH_CONFIG, isMfaRequiredForRole, isMfaRequiredForUser } from '@/config/auth';
 import { proxyIwanRequest } from '@/lib/iwanProxy';
 import { signAuthHeader } from '@/lib/authHeader';
 
@@ -275,11 +275,13 @@ export async function updateSession(request: NextRequest) {
       }
 
       const { data: apiAalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      const effectiveUser = session?.user ?? (await supabase.auth.getUser()).data.user;
-      if (
-        (apiAalData?.currentLevel === 'aal1' && apiAalData?.nextLevel === 'aal2') ||
-        (isMfaRequiredForUser(effectiveUser, apiRole) && apiAalData?.currentLevel !== 'aal2')
-      ) {
+      const needsAal2Upgrade = apiAalData?.currentLevel === 'aal1' && apiAalData?.nextLevel === 'aal2';
+      let requiresEnforcedMfa = false;
+      if (!needsAal2Upgrade && isMfaRequiredForRole(apiRole) && apiAalData?.currentLevel !== 'aal2') {
+        const { data: { user: verifiedUser } } = await supabase.auth.getUser();
+        requiresEnforcedMfa = isMfaRequiredForUser(verifiedUser, apiRole);
+      }
+      if (needsAal2Upgrade || requiresEnforcedMfa) {
         return applySupabaseCookies(
           NextResponse.json(
             { ok: false, error: 'Forbidden: Two-Factor Authentication (AAL2) required' },
