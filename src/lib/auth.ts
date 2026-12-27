@@ -29,7 +29,7 @@ async function getCurrentUserFromHeader(): Promise<AuthUser | null> {
   return null;
 }
 
-const BACKEND_URL = process.env.HONO_BACKEND_URL || 'https://manajemenasprak-backend.iflabdev.workers.dev';
+const BACKEND_URL = process.env.HONO_BACKEND_URL || 'https://api.iflab.web.id';
 
 export async function getCurrentUser(): Promise<AuthUser | null> {
   const supabase = await createClient();

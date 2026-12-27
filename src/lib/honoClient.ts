@@ -4,7 +4,7 @@ import { headers as nextHeaders } from 'next/headers';
 import type { AuthUser } from '@/lib/auth';
 import { verifyAuthHeader } from '@/lib/authHeader';
 
-const BACKEND_URL = process.env.HONO_BACKEND_URL || 'https://manajemenasprak-backend.iflabdev.workers.dev';
+const BACKEND_URL = process.env.HONO_BACKEND_URL || 'https://api.iflab.web.id';
 
 export interface HonoFetchOptions extends RequestInit {
   authHeader?: string;

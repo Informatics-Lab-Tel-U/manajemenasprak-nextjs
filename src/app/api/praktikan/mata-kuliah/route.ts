@@ -11,7 +11,7 @@ import {
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
 
-const backendUrl = process.env.HONO_BACKEND_URL || 'https://manajemenasprak-backend.iflabdev.workers.dev';
+const backendUrl = process.env.HONO_BACKEND_URL || 'https://api.iflab.web.id';
 
 async function getMataKuliah() {
   const url = new URL(`${backendUrl}/api/praktikan`);

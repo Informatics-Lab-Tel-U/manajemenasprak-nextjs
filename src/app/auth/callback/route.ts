@@ -49,7 +49,7 @@ export async function GET(request: Request) {
 
     const sessionToken = data.session?.access_token;
     const backendUrl =
-      process.env.HONO_BACKEND_URL || 'https://manajemenasprak-backend.iflabdev.workers.dev';
+      process.env.HONO_BACKEND_URL || 'https://api.iflab.web.id';
     let isFirstPlatformLogin = false;
 
     // Claim any email-based pre-grants before deciding whether to route the

@@ -10,7 +10,7 @@
     "global_fetch_strictly_public"
   ],
   "vars": {
-    "HONO_BACKEND_URL": "https://manajemenasprak-backend.iflabdev.workers.dev"
+    "HONO_BACKEND_URL": "https://api.iflab.web.id"
   },
   "assets": {
     "directory": ".open-next/assets",

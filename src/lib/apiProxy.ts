@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { AuthUser } from '@/lib/auth';
 import { verifyAuthHeader } from '@/lib/authHeader';
 
-const BACKEND_URL = process.env.HONO_BACKEND_URL || 'https://manajemenasprak-backend.iflabdev.workers.dev';
+const BACKEND_URL = process.env.HONO_BACKEND_URL || 'https://api.iflab.web.id';
 
 const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/;
 const SCHEME_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;

@@ -206,7 +206,7 @@ export async function updateSession(request: NextRequest) {
 
   if (token) {
     try {
-      const backendBase = process.env.HONO_BACKEND_URL || 'https://manajemenasprak-backend.iflabdev.workers.dev';
+      const backendBase = process.env.HONO_BACKEND_URL || 'https://api.iflab.web.id';
       const meRes = await fetch(
         `${backendBase}/api/auth/me?app=manajemenasprak`,
         {
@@ -295,7 +295,7 @@ export async function updateSession(request: NextRequest) {
     const upstream = await proxyIwanRequest(
       request,
       token,
-      process.env.HONO_BACKEND_URL || 'https://manajemenasprak-backend.iflabdev.workers.dev',
+      process.env.HONO_BACKEND_URL || 'https://api.iflab.web.id',
     );
     const response = new NextResponse(upstream.body, {
       status: upstream.status,

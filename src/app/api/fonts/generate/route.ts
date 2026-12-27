@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireRoleApi } from '@/lib/auth';
 
 const BACKEND_URL =
-  process.env.HONO_BACKEND_URL || 'https://manajemenasprak-backend.iflabdev.workers.dev';
+  process.env.HONO_BACKEND_URL || 'https://api.iflab.web.id';
 
 export async function POST(request: NextRequest) {
   const guard = await requireRoleApi(['ADMIN', 'ASLAB']);
